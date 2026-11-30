@@ -4,7 +4,7 @@ title: Exchange Addresses
 authors: Aleo Labs
 discussion: https://github.com/aleo-labs-protocol/ARCs/discussions/145
 topic: Application
-status: Active
+status: Accepted
 created: 2026-10-19
 signature_domain: aleo-gov-31-v1
 pass_threshold: 66
