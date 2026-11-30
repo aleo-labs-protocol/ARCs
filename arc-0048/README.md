@@ -4,7 +4,7 @@ title: Deployment Freeze by Validator Vote
 authors: Aleo Labs
 discussion: https://github.com/aleo-labs-protocol/ARCs/discussions/148
 topic: Protocol
-status: Active
+status: Final
 created: 2026-11-17
 signature_domain: aleo-gov-48-v1
 pass_threshold: 66
