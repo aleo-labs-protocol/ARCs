@@ -2,7 +2,7 @@
 arc: 50
 title: Retire the Prover Puzzle
 authors: Aleo Labs
-discussion:
+discussion: https://github.com/aleo-labs-protocol/ARCs/discussions/157
 topic: Protocol
 status: Active
 created: 2026-12-07
