@@ -475,8 +475,10 @@ This ARC follows the normal process:
 1. It is posted as a discussion.
 2. Validators vote.
 3. If it is approved, the implementing release fixes V25's mainnet
-   activation height. Consensus versions activate in order, so V25 activates
-   after V24, which an earlier change claims.
+   activation height. V24 is the deployment freeze of ARC-0048, which ships
+   in release 5.1. This ARC targets release 5.2 and takes V25, the next
+   version. Consensus versions activate in order, so V25's height comes
+   after V24's.
 
 Because of the DoS risks identified in the existing implementation, and
 because the post-quantum migration should be designed for a chain without
@@ -650,7 +652,7 @@ that code without a legacy path kept alive for the puzzle.
 
 ## References
 
-- ARC-0042, ARC-0043 (discussion #77), ARC-0046, ARC-0047; ARC discussion #98
+- ARC-0042, ARC-0043 (discussion #77), ARC-0046, ARC-0047, ARC-0048; ARC discussion #98
   (2025-07-14).
 - snarkOS issues #3290 and #4288; PRs #3225, #3694, #4289 and #4584.
 - snarkVM `ledger/block/src/helpers/target.rs`, `ledger/puzzle/`,
