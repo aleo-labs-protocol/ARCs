@@ -393,8 +393,9 @@ From V25 onward:
 2. A block MUST NOT contain accepted solutions: its `solutions` field MUST
    be `None`. `check_next_block` and the block-content checks MUST reject
    any other block, and block construction (`advance.rs`) MUST NOT produce
-   one. Every solution transmission in the committed subdag MUST be listed
-   in `aborted_solution_ids` and earns nothing.
+   one. Every solution transmission in the committed subdag that is not
+   already in the ledger MUST be listed in `aborted_solution_ids` and earns
+   nothing. One that is already in the ledger is left out, as it is today.
 
    The proposer does not choose `aborted_solution_ids`: it follows from the
    committed subdag (`check_subdag_transmissions`, `ledger/block/src/verify.rs`).
@@ -459,6 +460,11 @@ Releases that support V25:
    solutions (item 2). The message types stay in the router's wire format.
    Ignoring them is node behaviour, not protocol validity, so it needs no
    message-version change.
+
+   From the same height, a validator's workers MUST drop every solution ID
+   that another validator's worker advertises in a `WorkerPing`, without
+   fetching or queueing the solution. This does not affect fetching the
+   solutions of a certified batch (item 2).
 2. MUST NOT include a `TransmissionID::Solution` in a batch it proposes
    once the next block on its own ledger is at height V25 − 100 or later,
    and MUST refuse to sign a batch proposal that references one once the
@@ -494,7 +500,10 @@ Releases that support V25:
      handling MUST stay for at least one BFT garbage-collection window
      after V25.
 3. MUST remove `POST /{network}/solution/broadcast` and
-   `GET /{network}/solution/limits`, or have them return `410 Gone`.
+   `GET /{network}/solution/limits`, or have them return `410 Gone`. This
+   applies as soon as the release runs and does not wait for the cutoff in
+   item 1, because of the denial-of-service risk the route carries. Until
+   the cutoff, solutions still reach validators over the peer network.
 4. MUST remove the prover node mode (`snarkos start --prover`, `node/src/prover`).
    At v4.12.0 the prover node only runs the puzzle: its `puzzle_loop`
    proves solutions and broadcasts them, and it ignores
@@ -566,7 +575,9 @@ the V25 height:
    into V25 resets to zero.
 7. From V25 − 100 on, a node ignores `UnconfirmedSolution` and puzzle
    request and response messages without verifying, queueing or relaying
-   them. The solution REST routes are gone or return `410 Gone`.
+   them, and a validator's workers drop solution IDs advertised in a
+   `WorkerPing` without fetching them. The solution REST routes are gone
+   or return `410 Gone` at any height.
 8. Blocks from before V25 that contain solutions and puzzle rewards still
    verify, including during a sync from genesis.
 
