@@ -36,7 +36,8 @@ This ARC retires the puzzle at consensus version V25:
 - Stakers keep the fixed staking base. Their nominal yield falls, but every
   holder, stakers included, ends up with a larger share of supply than
   today's rules leave them. See *The effect on stakers*.
-- The solution message types, REST routes and prover node type are removed.
+- Nodes stop handling solution messages, and the solution REST routes and
+  the prover node mode are removed.
 
 ## Motivation
 
@@ -396,6 +397,9 @@ From V25 onward:
    one. Every solution transmission in the committed subdag that is not
    already in the ledger MUST be listed in `aborted_solution_ids` and earns
    nothing. One that is already in the ledger is left out, as it is today.
+   Block construction MUST abort every candidate solution without running
+   the puzzle verifier on it, and validation MUST reject a populated
+   `solutions` field before verifying any solution in it.
 
    The proposer does not choose `aborted_solution_ids`: it follows from the
    committed subdag (`check_subdag_transmissions`, `ledger/block/src/verify.rs`).
@@ -500,10 +504,12 @@ Releases that support V25:
      handling MUST stay for at least one BFT garbage-collection window
      after V25.
 3. MUST remove `POST /{network}/solution/broadcast` and
-   `GET /{network}/solution/limits`, or have them return `410 Gone`. This
-   applies as soon as the release runs and does not wait for the cutoff in
-   item 1, because of the denial-of-service risk the route carries. Until
-   the cutoff, solutions still reach validators over the peer network.
+   `GET /{network}/solution/limits`, or have them refuse every request:
+   `410 Gone` on the v2 API, and the 500 that the v1 API returns for every
+   error. This applies as soon as the release runs and does not wait for
+   the cutoff in item 1, because of the denial-of-service risk the route
+   carries. Until the cutoff, solutions still reach validators over the
+   peer network.
 4. MUST remove the prover node mode (`snarkos start --prover`, `node/src/prover`).
    At v4.12.0 the prover node only runs the puzzle: its `puzzle_loop`
    proves solutions and broadcasts them, and it ignores
@@ -577,7 +583,7 @@ the V25 height:
    request and response messages without verifying, queueing or relaying
    them, and a validator's workers drop solution IDs advertised in a
    `WorkerPing` without fetching them. The solution REST routes are gone
-   or return `410 Gone` at any height.
+   or refuse every request at any height.
 8. Blocks from before V25 that contain solutions and puzzle rewards still
    verify, including during a sync from genesis.
 
