@@ -388,7 +388,8 @@ From V25 onward:
      other invalid batch.
 
    With a quorum of honest validators, no certificate created after V25
-   carries a solution.
+   carries a solution. Validators stop proposing solutions 100 blocks
+   before V25; see *Nodes*.
 2. A block MUST NOT contain accepted solutions: its `solutions` field MUST
    be `None`. `check_next_block` and the block-content checks MUST reject
    any other block, and block construction (`advance.rs`) MUST NOT produce
@@ -397,10 +398,13 @@ From V25 onward:
 
    The proposer does not choose `aborted_solution_ids`: it follows from the
    committed subdag (`check_subdag_transmissions`, `ledger/block/src/verify.rs`).
-   A batch certified before V25 can commit after it, up to the BFT
-   garbage-collection window later. Treating such solutions as aborted keeps
-   the transition live without special-casing the boundary. Rule 1 ensures
-   no new ones appear.
+   Honest validators stop proposing solutions 100 blocks before V25, so in
+   normal operation no batch that carries a solution is outstanding at
+   V25. A validator that ignores that cutoff can still have a batch
+   certified just before V25, and that batch can commit after it, up to
+   the BFT garbage-collection window later. Treating its solutions as
+   aborted keeps the block valid without special-casing the boundary.
+   Rule 1 ensures no new ones appear.
 
 Nothing else in consensus changes. With `solutions = None`, the existing code
 produces the intended result:
@@ -417,13 +421,22 @@ produces the intended result:
   ratification, and removing it would mean changing validity rules for no
   benefit. The base still ends at height 263,527,685, as ARC-0047 provides.
 - **Header fields.**
-  - `cumulative_weight` and `cumulative_proof_target` stop changing.
+  - `cumulative_weight` stops changing.
+  - `cumulative_proof_target` keeps the value it carries into V25 until
+    the coinbase threshold, half of the decaying `coinbase_target`, falls
+    to that value. `to_next_targets` then resets it to zero, as it does
+    today when the threshold is reached, and moves `last_coinbase_target`
+    and `last_coinbase_timestamp` to that block. This happens at most once:
+    from zero the threshold is never reached again. If the carried value
+    is below half the genesis floor, it never happens.
   - `coinbase_target` and `proof_target` keep being retargeted by
     `to_next_targets` (`ledger/block/src/helpers/target.rs:453`) from
     `last_coinbase_target` and `last_coinbase_timestamp`, so they decay to
-    the genesis floor and stay there. This decay is expected and harmless:
-    no reward depends on these fields once solutions are barred, and
-    header validity holds throughout.
+    the genesis floor and stay there. The decay and the one reset are
+    expected and harmless: no reward depends on these fields once
+    solutions are barred, and header validity holds throughout. This ARC
+    changes no rule for these fields. Block construction and verification
+    both keep using `to_next_targets` as it is.
   - The solutions root is `Field::zero()` (`to_solutions_root`).
 - **Randomness.** `cumulative_weight` and `cumulative_proof_target` are inputs
   to the finalize random seed (`FinalizeGlobalState::new`,
@@ -431,35 +444,55 @@ produces the intended result:
   seed still changes every block through `previous_block_hash`,
   `block_round` and `block_height`.
 - **Solution limits.** The ARC-0046 solution-limit machinery
-  (`is_solution_limit_reached`, `epoch_provers_cache`) becomes unreachable,
-  and implementations MAY remove it.
+  (`is_solution_limit_reached`, `epoch_provers_cache`) becomes unreachable
+  for blocks from V25 on. It remains part of validating earlier blocks
+  (`check_next_block`) for as long as a release validates them.
 
 ### Nodes
 
 Releases that support V25:
 
 1. MUST ignore `UnconfirmedSolution` messages and the puzzle
-   request/response messages: they are not verified, queued or relayed.
-   The message types stay in the router's wire format. Ignoring them is
-   node behaviour, not protocol validity, so it needs no message-version
-   change and does not depend on the block height. A release MAY ignore
-   them as soon as it ships, before V25 activates.
-2. MUST refuse to sign any batch proposal that references a
-   `TransmissionID::Solution`, and MUST NOT propose one, once the next block
-   on its own ledger falls at or after V25's height. This is rule 1 under
-   *Consensus*.
+   request/response messages once the next block on the node's own ledger
+   is at height V25 − 100 or later: they are not verified, queued or
+   relayed. This is the height at which validators stop proposing
+   solutions (item 2). The message types stay in the router's wire format.
+   Ignoring them is node behaviour, not protocol validity, so it needs no
+   message-version change.
+2. MUST NOT include a `TransmissionID::Solution` in a batch it proposes
+   once the next block on its own ledger is at height V25 − 100 or later,
+   and MUST refuse to sign a batch proposal that references one once the
+   next block on its own ledger is at V25 or later. The second half is
+   rule 1 under *Consensus*.
    - A batch carries a round, not a block height, so each validator decides
      from its own committed tip. That is how the primary already picks the
      consensus version when it proposes.
-   - Near the boundary, validators a block apart may disagree. That costs at
-     most a slower quorum for a batch or two, never safety, because rule 2
-     aborts any solution that reaches a committed subdag.
-   - For the same reason, a proposal containing a solution is not evidence
-     of malice. The validator declines to sign but does not disconnect the
-     peer, unlike the existing ratification check.
+   - The two cutoffs are 100 blocks apart to keep the transition live. A
+     proposal that cannot gather a quorum of signatures is not withdrawn:
+     the primary keeps it until its round advances, a round advances only
+     with a quorum of certificates, and a validator does not sign a second
+     batch from the same author in the same round. If signers began
+     refusing at the height where proposers stop, validators a block apart
+     could leave a round short of a quorum of certificates.
+   - 100 blocks is the margin at which a build without V25 already stops
+     building blocks, so every validator running in that window follows
+     this rule.
+   - It is longer than the BFT garbage-collection window (100 rounds, about
+     50 blocks), so by V25 every honest batch that carries a solution has
+     committed or been collected. A validator would have to be 100 blocks
+     behind the quorum to have one outstanding.
+   - In effect the last solutions are accepted about five minutes before
+     V25, which forgoes about 1,500 credits of coinbase.
+   - A validator that declines to sign does not disconnect the proposer,
+     unlike the existing ratification check. The proposer may be far behind
+     and not malicious.
    - The check reads transmission IDs that the proposal already carries, so
      the BFT event format does not change.
-   - Certificates that are already certified are still accepted as today.
+   - Certificates that are already certified are still accepted as today,
+     and the node still fetches and stores the solutions they carry. The
+     commit path needs them to build the block that aborts them. This
+     handling MUST stay for at least one BFT garbage-collection window
+     after V25.
 3. MUST remove `POST /{network}/solution/broadcast` and
    `GET /{network}/solution/limits`, or have them return `410 Gone`.
 4. MUST remove the prover node mode (`snarkos start --prover`, `node/src/prover`).
@@ -520,16 +553,20 @@ the V25 height:
    and the block is valid.
 3. The block reward from V25 on equals the staking base plus priority
    fees, and the block ratifies `Ratify::PuzzleReward(0)`.
-4. A validator at or past V25 declines to sign a batch proposal that
-   references a `TransmissionID::Solution`, proposes none itself, and does
+4. A validator whose next block is at V25 − 100 or later proposes no
+   solution. One whose next block is at V25 or later declines to sign a
+   batch proposal that references a `TransmissionID::Solution` and does
    not disconnect the proposer.
-5. A committee whose validators are a block apart at the boundary keeps
-   committing blocks.
+5. A committee whose validators are a block apart keeps committing blocks
+   across both cutoffs, V25 − 100 and V25, with proposals that carry
+   solutions in flight at the first.
 6. `coinbase_target` and `proof_target` decay to the genesis floor over
-   many solution-less blocks, and every header on the way is valid.
-7. A node ignores `UnconfirmedSolution` and puzzle request and response
-   messages without verifying, queueing or relaying them, and the solution
-   REST routes are gone or return `410 Gone`.
+   many solution-less blocks, and every header on the way is valid. This
+   includes the block where a non-zero `cumulative_proof_target` carried
+   into V25 resets to zero.
+7. From V25 − 100 on, a node ignores `UnconfirmedSolution` and puzzle
+   request and response messages without verifying, queueing or relaying
+   them. The solution REST routes are gone or return `410 Gone`.
 8. Blocks from before V25 that contain solutions and puzzle rewards still
    verify, including during a sync from genesis.
 
@@ -636,15 +673,19 @@ when their pull requests are public.
 
 This is a hard fork at V25, of the kind every `ConsensusVersion` already
 is. Historical blocks keep their solutions and puzzle ratifications, and
-verifying them is unchanged. Only new blocks lose them.
+this ARC does not change how they are verified. Only new blocks lose them.
+Whether later releases keep validating history from before the
+post-quantum migration is a question for that migration, not for this ARC.
 
 ## Security & compliance
 
 Removal deletes a message type that any peer can send and that costs every
 receiving node a full puzzle attempt to reject. No consensus property
-depends on the puzzle. The per-epoch solution queue clearing and the BFT
-`Transmission::Solution` handling become dead paths and should be removed
-rather than left reachable.
+depends on the puzzle. The per-epoch solution queue clearing and the
+worker paths that take solutions from gossip become dead paths and should
+be removed rather than left reachable. The handling of solutions inside
+certified batches stays for one BFT garbage-collection window after V25,
+as *Nodes* requires, and can be removed after that.
 
 Removal also means that, from V25 on, no consensus rule depends on the exact
 output of circuit synthesis. The post-quantum migration can then change
