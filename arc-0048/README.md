@@ -20,7 +20,7 @@ This ARC lets validators pause program deployments for a bounded time by an on-c
 
 - Validators vote by signing a short message with the existing `snarkos account sign` command, as they already do for ARC votes. They need no credits and send no transactions. Anyone can collect the signatures and submit them in one transaction.
 - A new program, `aleo_protocol_controls.aleo`, built into the protocol like `credits.aleo`, checks the signatures and tallies them by stake. A submission carrying more than two thirds of committee stake sets a freeze window.
-- From consensus version `V_F`, every deployment (new program, upgrade, or amendment) that reaches a block during a freeze is **rejected without being verified, and its fee is charged**.
+- From consensus version `V24`, every deployment (new program, upgrade, or amendment) that reaches a block during a freeze is **rejected without being verified, and its fee is charged**.
 - Nodes stop accepting deployments from the block after the vote passes. The freeze starts 60 blocks (~3 minutes) later, so deployments already in flight are not caught.
 - A freeze lasts at most ~7 days and expires unless renewed. The same quorum can thaw it early.
 - A freeze affects only deployments: not executions, transfers, staking, or existing programs.
@@ -98,14 +98,14 @@ A proof of concept with a full 64-slot list measured `submit_votes` at 693,224 c
 - **Loading.** Every node loads the program from its source in snarkVM at edition 0. The source is written in Leo, with loops over the committee list, and compiled once with a pinned Leo release into the committed Aleo instructions. The verifying key of `submit_votes` for each network is committed beside the source, and a test checks it against a fresh synthesis. A submitter synthesizes the proving key locally.
 - **The name.** Deployments of names containing "aleo" have been refused since `V7`, so nobody can take the ID.
 - **The lock.** Like `credits.aleo`, `VM::check_transaction` refuses any deployment, upgrade, or amendment naming it (`synthesizer/src/vm/verify.rs:221`).
-- **Before `V_F`.** The program is loaded but unusable: `check_transaction` refuses any transaction that calls it (including nested or dynamic calls) and any deployment that imports it, and `should_abort_transaction` aborts such a transaction during block building, which also covers a block checker re-executing rejected transactions. Its mappings do not exist.
-- **At `V_F`.** The first block of `V_F` creates the two mappings, empty, as part of its finalize root. Submissions are accepted from the next block.
+- **Before `V24`.** The program is loaded but unusable: `check_transaction` refuses any transaction that calls it (including nested or dynamic calls) and any deployment that imports it, and `should_abort_transaction` aborts such a transaction during block building, which also covers a block checker re-executing rejected transactions. Its mappings do not exist.
+- **At `V24`.** The first block of `V24` creates the two mappings, empty, as part of its finalize root. Submissions are accepted from the next block.
 
 No vote can change the program's rules; that requires a new program and a network upgrade.
 
 ### Consensus rule
 
-For a block at height `H` with `CONSENSUS_VERSION(H) >= V_F`, let `F = aleo_protocol_controls.aleo/freeze[0u8]` in the **committed** state after block `H − 1`. If `F.start <= H < F.end`, every `Transaction::Deploy` in the block is **frozen**.
+For a block at height `H` with `CONSENSUS_VERSION(H) >= V24`, let `F = aleo_protocol_controls.aleo/freeze[0u8]` in the **committed** state after block `H − 1`. If `F.start <= H < F.end`, every `Transaction::Deploy` in the block is **frozen**.
 
 A frozen deployment is checked without touching its program, circuits, or keys. It is **aborted** (as an invalid transaction is today) unless all of the following hold:
 
@@ -145,7 +145,7 @@ From the block after a freeze passes until `end`, nodes:
 
 Wallets and SDKs should check `GET /{network}/program/aleo_protocol_controls.aleo/mapping/freeze/0u8` before deploying. This policy assumes snarkOS checks transactions before admitting or gossiping them (verify-before-gossip and fee-first admission), a prerequisite for this ARC.
 
-**Peer message version.** The release bumps the peer message version at `V_F` (message version 35 at `V24`). From `V_F`, nodes disconnect peers that do not enforce the freeze, so old nodes cannot relay frozen deployments to upgraded ones. Like any message version bump, this disconnects every node that has not upgraded.
+**Peer message version.** The release bumps the peer message version at `V24` (message version 35). From `V24`, nodes disconnect peers that do not enforce the freeze, so old nodes cannot relay frozen deployments to upgraded ones. Like any message version bump, this disconnects every node that has not upgraded.
 
 ### `snarkos` command
 
@@ -157,15 +157,15 @@ snarkos developer deployment-freeze submit  --payload '<vote message>' --signatu
 snarkos developer deployment-freeze status  --endpoint <node>
 ```
 
-`payload` reads the network ID, nonce, and tip height and prints the vote message. `--duration` counts from the block that passes the vote, as `end` does, so a new freeze is in force for `duration − FREEZE_DELAY` blocks: 28,740 for the default of 28,800. `tally` checks the collected signatures offline against `/committee/latest` and prints signed stake against the threshold, flagging bad, duplicate, and non-member signatures. `submit` runs the same checks, refuses to send short of the threshold or before `V_F`, builds the sorted list, mask, and signature array, and sends `submit_votes` with the same fee options as `developer execute`. With `--wait`, it fails unless the submission was accepted; a submission that lost a race to another vote, which moved the nonce, is rejected and its fee charged. If the committee changes before finalize, it can rebuild and resend with the same signatures. `status` shows the freeze, nonce, committee, and threshold. Validators pay nothing; the submitter pays about 0.08 credits.
+`payload` reads the network ID, nonce, and tip height and prints the vote message. `--duration` counts from the block that passes the vote, as `end` does, so a new freeze is in force for `duration − FREEZE_DELAY` blocks: 28,740 for the default of 28,800. `tally` checks the collected signatures offline against `/committee/latest` and prints signed stake against the threshold, flagging bad, duplicate, and non-member signatures. `submit` runs the same checks, refuses to send short of the threshold or before `V24`, builds the sorted list, mask, and signature array, and sends `submit_votes` with the same fee options as `developer execute`. With `--wait`, it fails unless the submission was accepted; a submission that lost a race to another vote, which moved the nonce, is rejected and its fee charged. If the committee changes before finalize, it can rebuild and resend with the same signatures. `status` shows the freeze, nonce, committee, and threshold. Validators pay nothing; the submitter pays about 0.08 credits.
 
 ### Activation
 
-1. Release `V_F` with the consensus rule, the built-in program, and the `snarkos` command.
-2. The first block of `V_F` creates the program's mappings, empty. Nothing is frozen until validators vote.
+1. Release `V24` with the consensus rule, the built-in program, and the `snarkos` command.
+2. The first block of `V24` creates the program's mappings, empty. Nothing is frozen until validators vote.
 3. From the next block, signatures can be submitted.
 
-There is no deployment step, and the network starts `V_F` unfrozen.
+There is no deployment step, and the network starts `V24` unfrozen.
 
 ### Usage
 
@@ -179,8 +179,8 @@ There is no deployment step, and the network starts `V_F` unfrozen.
 - A frozen deployment is aborted, uncharged, for each failed check: bad fee proof, fee below the minimum, fee for another ID, bad owner signature or program owner, version 1, a second frozen deployment in the block, or claimed circuit sizes that overflow. A fee exactly at the minimum is rejected and charged.
 - Builder blocks with frozen `RejectedDeploy`s pass `check_speculate` without verifying the deployment. A block carrying a frozen deployment as accepted fails before `check_transactions`.
 - A frozen deployment's stack is never built, and an execution of an existing program `P` after a frozen deployment of `P` in the same block is accepted.
-- Boundaries: heights `h − 1` to `h + 2` around a vote in block `h`, with a vote and a deployment in the same block in both orders; `start` and `end`; a deployment certified before the vote and committed as late as GC allows; renewals that shorten, or that keep `start` during the freeze or its delay; activation at `V_F`.
-- Built-in program: before `V_F`, submissions and deployments importing it are refused and its mappings do not exist; the first block of `V_F` creates them, a submission in the next block passes, and a restarted VM keeps them. Any deployment, edition, or amendment of it is refused before and after `V_F`. The committed verifying keys match a fresh synthesis on each network.
+- Boundaries: heights `h − 1` to `h + 2` around a vote in block `h`, with a vote and a deployment in the same block in both orders; `start` and `end`; a deployment certified before the vote and committed as late as GC allows; renewals that shorten, or that keep `start` during the freeze or its delay; activation at `V24`.
+- Built-in program: before `V24`, submissions and deployments importing it are refused and its mappings do not exist; the first block of `V24` creates them, a submission in the next block passes, and a restarted VM keeps them. Any deployment, edition, or amendment of it is refused before and after `V24`. The committed verifying keys match a fresh synthesis on each network.
 - Program: a `snarkos account sign` signature over the vote message verifies, and a different signer, changed value, or reordered members do not; submissions fail with a bad signature in a set slot, a set bit at index `>= count`, the wrong network, a stale nonce, or an expired message; forged lists fail (missing, duplicate, unsorted, non-member, wrong count, count above 64); support one microcredit below the threshold fails and at the threshold passes; signatures over a passed nonce cannot be resubmitted; and a 64-entry submission fits under `TRANSACTION_SPEND_LIMIT` and the constraint limit.
 - Node: during a freeze, clients and validators refuse deployments over REST and from peers without admitting or forwarding them, and accept them again after a thaw or expiry. The message from `payload` signed by `snarkos account sign` verifies, and `tally` matches the program.
 
@@ -190,13 +190,13 @@ A proof of concept of `aleo_protocol_controls.aleo` produced the measurements ab
 
 ## Dependencies
 
-- **snarkVM:** consensus version `V_F`, the consensus rule, and the built-in program and its lock.
+- **snarkVM:** consensus version `V24`, the consensus rule, and the built-in program and its lock.
 - **snarkOS:** node policy, the `deployment-freeze` command, and verify-before-gossip / fee-first admission.
 - **Wallets, SDKs, explorers:** should surface the freeze state.
 
 ### Backwards Compatibility
 
-This is a consensus change active from `V_F` (`V24` in the implementation); validators must upgrade before it as for any consensus version. From `V_F`, nodes that have not upgraded are disconnected by the peer message version bump. Frozen deployments use the existing `RejectedDeploy` format, so no data format changes.
+This is a consensus change active from `V24`; validators must upgrade before it as for any consensus version. From `V24`, nodes that have not upgraded are disconnected by the peer message version bump. Frozen deployments use the existing `RejectedDeploy` format, so no data format changes.
 
 ## Security & Compliance
 
