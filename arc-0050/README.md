@@ -33,7 +33,7 @@ mining across the migration would add risk and complexity to a task that is
 already complex and urgent, and the chain would gain nothing from it. It is
 much better to retire the puzzle now, before that work starts.
 
-This ARC retires the puzzle at consensus version V25:
+This ARC retires the puzzle at consensus version V25 or a later version:
 - Blocks carrying solutions become invalid.
 - The coinbase is no longer minted. That covers the provers' two-thirds and
   also the third that today reaches stakers only when solutions arrive.
@@ -381,7 +381,8 @@ of the kind Aleo already ships routinely.
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be
 interpreted as described in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
 
-This ARC activates at `ConsensusVersion::V25`.
+This ARC activates at `ConsensusVersion::V25` or a later consensus version.
+The rest of this document writes V25 for whichever version that is.
 
 ### Consensus
 
@@ -530,9 +531,9 @@ This ARC follows the normal process:
 2. Validators vote.
 3. If it is approved, the implementing release fixes V25's mainnet
    activation height. V24 is the deployment freeze of ARC-0048, which ships
-   in release 5.1. This ARC targets release 5.2 and takes V25, the next
-   version. Consensus versions activate in order, so V25's height comes
-   after V24's.
+   in release 5.1. This ARC targets release 5.2 and V25, the next version,
+   but it may ship in a later release at a later version. Consensus
+   versions activate in order, so its height comes after V24's.
 
 Because of the DoS risks identified in the existing implementation, and
 because the post-quantum migration should be designed for a chain without
