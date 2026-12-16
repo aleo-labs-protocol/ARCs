@@ -6,6 +6,12 @@ discussion: https://github.com/aleo-labs-protocol/ARCs/discussions/161
 topic: Protocol
 status: Active
 created: 2026-12-15
+signature_domain: aleo-gov-51-v1
+pass_threshold: 66
+quorum_threshold: 66
+voting_start: 24990000
+voting_end: 25444000
+snapshot: 25444000
 ---
 
 ## Abstract
