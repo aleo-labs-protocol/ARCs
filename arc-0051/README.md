@@ -30,7 +30,7 @@ All three opcodes return a boolean and run only in finalize, constructors and vi
 
 **P-521 is the classical option beside it.** It is the largest NIST prime curve, with about 256 bits of classical security, for issuers and custodians that already hold P-521 keys. It does not resist a quantum computer.
 
-**The array limit is the one obstacle.** An array holds at most 2,048 elements, so an ML-DSA-65 signature would have to be written as `[[u8; 1103u32]; 3u32]`. An opcode's operand types are fixed once it is live, so the limit and the opcode should activate together.
+**The array limit has to rise with the opcode.** An ML-DSA-65 signature has 3,309 bytes, and an array holds at most 2,048 elements today. With the limit at 8,192, the signature is one flat `[u8; 3309u32]`. An opcode's operand types are fixed once it is live, so the limit and the opcode should activate together.
 
 ## Specification
 
