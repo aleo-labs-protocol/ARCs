@@ -2,7 +2,7 @@
 arc: 51
 title: ML-DSA-65 and P-521 Signature Verification Opcodes
 authors: Aleo Labs
-discussion:
+discussion: https://github.com/aleo-labs-protocol/ARCs/discussions/161
 topic: Protocol
 status: Active
 created: 2026-12-15
