@@ -24,7 +24,7 @@ Public balances and bonded stake are protected by nothing but an account signatu
 
 The same goes for consensus. Batch certificates are signed with validator Schnorr keys, so forged signatures from enough stake could certify batches. Validators that sign with ML-DSA-65 remove that risk one at a time, with no flag day.
 
-P-521 is there for operators and custodians whose HSMs and key services support NIST curves but not ML-DSA yet. It is not quantum-resistant. It's the same scheme ARC-51 adds for programs.
+P-521 is there for operators and custodians whose HSMs and key services support NIST curves but not ML-DSA yet. It is not quantum-resistant.
 
 Transfers and bonds are a signature check and a few mapping writes. Proving them would mean verifying ML-DSA inside a circuit, which ARC-51 estimates at about 24 million constraints. Checked natively, a `Builtin` transaction is about 0.4 kB with a legacy signer and 5.3 kB with ML-DSA-65.
 
@@ -150,7 +150,7 @@ A v2 certificate must name the committee for its round, and every signer must be
 
 ### Activation
 
-`V_T` comes after ARC-51's `V25`, which provides the signature schemes. The first block of `V_T` creates the `credits_t.aleo` mappings, and transfers work from the next block. Transparent staking, and then legacy delegation to transparent validators, open at later heights set by the release.
+The first block of `V_T` creates the `credits_t.aleo` mappings, and transfers work from the next block. Transparent staking, and then legacy delegation to transparent validators, open at later heights set by the release.
 
 ### Test Cases
 
@@ -171,7 +171,6 @@ Links to the snarkVM and snarkOS changes will be added.
 
 - snarkVM, for everything above.
 - snarkOS, for `Builtin` transactions in the mempool and REST API, validator signing and peer authentication with the new keys, and CLI commands.
-- ARC-51, for the signature schemes.
 - Wallets, SDKs, explorers and exchanges, which need to handle `aleot` addresses, `Builtin` transactions and `credits_t.aleo` balances.
 
 ### Backwards Compatibility
