@@ -1,0 +1,447 @@
+---
+arc: 53
+title: "Proof switch: validators vote to stop accepting a proof system"
+authors: Aleo Labs
+discussion: TBD
+topic: Protocol
+status: Draft
+created: 2026-12-15
+---
+
+## Abstract
+
+This ARC lets validators stop the network from accepting the proofs of a named proof system by an on-chain, stake-weighted vote, while public credits keep moving. The software supports one proof system today, `varuna`; the mechanism is the same for every system added later.
+
+- From consensus version `V25`, a public fee (`credits.aleo/fee_public`) can be authorized by the payer's account signature instead of a Varuna proof. Wallets already produce this signature when they authorize a fee; they stop proving it. Transaction IDs do not change.
+- From `V26`, a proof-authorized `fee_public` is refused. Every public fee is a signature.
+- From `V26`, a **built-in transaction** moves public credits between two addresses, or bonds, delegates, unbonds and claims stake, with one account signature and no proof. It is checked natively, pays a public fee, and is available at all times, not only in an emergency.
+- From `V26`, validators can vote to **disable, by name, any proof system the software supports**, and to enable it again. The vote names one system; each system has its own switch. They sign a short message with `snarkos account sign`, as for ARC votes and ARC-48. Anyone submits the signatures as a built-in transaction. The node tallies them against the committee by stake; a submission carrying `total * 2 / 3 + 1` of committee stake passes. The vote is never inside a proof, so a forged proof cannot cast it, and it works while proofs are refused.
+- From the block after a disable passes, every transaction that rests on a proof of the disabled system is refused: a deployment is frozen (as in ARC-48) and an execution is **rejected with its fee charged**, without the proof being verified. Nodes refuse such transactions at the edge. Because `varuna` is the only system today, disabling it stops every deployment and every execution.
+- The disabled state is **indefinite**. It ends only when the same quorum passes an enable vote.
+- While `varuna` is disabled, built-in transfers, built-in staking, the vote, block production and staking rewards continue, so the committee can still change. Every program call stops, including every private record operation. Deployments stop. Private balances are frozen in place; they are not lost.
+
+## Motivation
+
+Aleo's proof system, Varuna, rests on a polynomial commitment over the BLS12-377 pairing groups. Account signatures (Schnorr over the embedded curve, with Poseidon) and the ledger hashes (BHP and Poseidon) do not use the pairing. If the pairing assumption fails, or BLS12-377's pairing groups are judged too weak, today's only response is to stop the chain: a network upgrade takes days, and until it lands a forged proof can mint credits, drain program balances, and forge an ARC-48 thaw. This ARC is the contingency for that day. It does not assess any particular attack; it gives the network a response that is faster than a release and milder than a halt.
+
+1. **A switch validators can throw.** When Varuna is judged unsound, a two-thirds quorum can stop every proof from being accepted, from the next block, with no release. The chain keeps producing blocks and paying rewards. Public credits keep moving through transactions that need no proof. A new proof system can then ship on a normal schedule.
+2. **A transfer path that needs no proof.** Exchanges, custodians and validators can move public credits with one signature at all times. Because the path is in daily use before any emergency, it is exercised, supported by wallets, and cheap for nodes to check.
+3. **A cheaper fee check for every transaction.** The fee proof is the one Varuna verification every deployment and execution pays today. Replacing it with a signature check removes a pairing-based verification per transaction and a proof per fee, independent of any emergency.
+
+The switch is per proof system, not a property of Varuna. When a second proof system ships, the network may accept both for a time, and may also accept or require a combination of the two, in which a transaction carries a proof from each. Validators can then choose by name which of these the network accepts, and can disable all of them. In the scenario above, the network disables `varuna`, a release adds the replacement, and programs resume on the replacement while `varuna` stays off.
+
+ARC-48 notes that its own vote is an execution with the signature checks inside the proof, so an attacker able to forge proofs could forge a thaw. A control whose purpose is to distrust proofs must not depend on one. The vote in this ARC is tallied in node code.
+
+## Specification
+
+### Parameters
+
+| Parameter | Value |
+|---|---|
+| Signed `fee_public` accepted | `V25` |
+| Proof `fee_public` refused; built-ins and the vote accepted; switch enforced | `V26` |
+| Threshold (disable and enable) | `total * 2 / 3 + 1` of committee stake (`Committee::quorum_threshold`) |
+| Vote list length | 64 `(address, signature)` entries |
+| Default vote `expires` | 28,800 blocks (~1 day) after the message is printed (a `snarkos` default, not a protocol parameter) |
+| Proof systems | `varuna`, control key `1u8`. An ARC that adds a proof system, or a combination of systems, names it and assigns the next key |
+| Switch state, per system | `aleo_protocol_controls.aleo/freeze[k]` and `nonce[k]`, where `k` is the system's control key |
+| Disable window | `{ start: H + 1, end: u32::MAX }` for a vote passed in block `H`; indefinite |
+| Delay | 0 blocks beyond the one implied by reading committed state |
+| Built-in compute spend | `transfer_public`: the finalize cost of `credits.aleo/transfer_public` after the ARC-5 discount, 1,305 microcredits at `V26`. `protocol_vote`: 992 plus about 2,700 per entry; 108,976 for 40 entries and 173,767 for 64 |
+| `OPERATION_COST` | 1,000 microcredits per built-in |
+| Built-in storage term | `n` microcredits for a built-in of `n` bytes up to 5,000; `floor(n² / 5,000)` above (the execution storage formula) |
+| Built-in function tags | 3 `bond_validator`, 4 `bond_public`, 5 `unbond_public`, 6 `claim_unbond_public`, 7 `set_validator_state`, 11 `transfer_public`, 12 `protocol_vote`. Tags 0–2 and 8–10 belong to ARC-52 |
+| Built-in address kinds | `0`, an account address. This ARC refuses every other kind; ARC-52 adds kinds for transparent addresses |
+
+Block counts assume ~3 seconds per block.
+
+### A signed public fee
+
+A `Fee` is a `fee_public` or `fee_private` transition, a global state root, and an authorization. Today the authorization is a Varuna proof. From `V25` a `fee_public` may instead carry the **request signature** that the wallet produced when it authorized the fee, together with the transition view key `tvk`.
+
+**Wire.** `Fee` bytes stay at version 1. The authorization variant byte gains a value: `0` none, `1` proof, `2` signature. Variant `2` is followed by the `Signature` (challenge, response, compute key) and `tvk` as a field. JSON and string forms gain the same variant. An old reader fails on variant `2`, as it fails on any unknown variant today.
+
+**Transaction IDs do not change.** A transaction ID is a Merkle root over transition IDs, and a transition ID covers its inputs, outputs and `tcm` only. The authorization is outside both. A deployment or execution has the same ID with a proof fee or a signature fee.
+
+**The native check** (`Process::verify_fee_public_signature`), given the transition `t`, the signature, `tvk`, and the deployment or execution ID `id`:
+
+1. `t` is `credits.aleo/fee_public` with three public inputs `(r0: u64, r1: u64, r2: field)` and one output, and the input types match.
+2. `tcm == hash_psd2(tvk)`.
+3. `r0 != 0`, `r2 != 0`, and `r2 == id`. Each input ID recomputes from its plaintext and `tcm`.
+4. The output is exactly the future `credits.aleo/fee_public(signer, r0 + r1)`, where `signer` is the future's first argument and `r0 + r1` does not overflow. The output ID recomputes.
+5. `scm == hash_psd2(signer.x, tvk)`. The fee is a root request, so `root_tvk = tvk`.
+6. The signature verifies under `signer` over `[tvk, tcm, function_id, 1, input_ids...]`, where `function_id = H(network_id, "credits.aleo", "fee_public")` and `1` marks a root call. No checksum is appended, because `credits.aleo` has no constructor.
+7. `t.tpk == response * G + challenge * pk_sig`. The transition ID does not cover `tpk`, so the native check pins it.
+8. The signature kind is accepted only for `fee_public`. `fee_private` keeps its proof.
+
+These checks re-run `fee_public`'s four instructions natively. They bind everything the proof binds: the inputs through the input IDs in the signed message, the deployment or execution ID through `r2`, the network through `function_id`, the output through the re-execution and the transition ID, and `tpk` through the challenge. Then the existing checks continue: `MAX_FEE`, the payer's confirmed balance, and the known global state root.
+
+`tvk` reveals nothing: `fee_public` has no private inputs or outputs, so it encrypts nothing. The compute key in the signature is already public in every ARC vote signature. A `snarkos account sign` signature can never pass as a request signature, and conversely: `Signature::sign` refuses a message whose second element is `hash_psd2` of the first, which is exactly the shape of a request message.
+
+**Transition.** At `V25` both kinds are accepted for deployment and execution fees. At `V26` a proof `fee_public` is refused. `fee_private` is unchanged at both versions. A wallet or SDK changes one thing: it stops proving the fee and ships the request's signature and `tvk` instead. The Ledger app signs requests and never proves, so it needs no change.
+
+### Built-in transactions
+
+A **built-in transaction** is a signed intent that the node checks and applies natively, with no program call and no proof. [ARC-52](https://github.com/aleo-labs-protocol/ARCs/pull/164) (transparent accounts) proposes the same `Builtin` transaction for its own functions. This ARC uses that envelope with an account signer only, so the two ARCs share one format; see *Relation to ARC-52* below.
+
+**Envelope.** `Transaction::Builtin(id, SignedBuiltin)`: outer transaction version 1, variant `3` (after `Deploy` 0, `Execute` 1, `Fee` 2), the 32-byte ID, the body, and the authorization. All bytes are canonical: integers are little-endian, and an unknown tag, kind or version, a wrong length or a trailing byte has no encoding.
+
+```
+transaction   = 1 (u8) ‖ 3 (u8) ‖ id (32) ‖ body ‖ authorization
+body          = 1 (u8) ‖ network (u16) ‖ genesis (32) ‖ function (u8) ‖ arguments
+                ‖ salt (32) ‖ state_root (32) ‖ expires_at (u32) ‖ base_fee (u64) ‖ priority_fee (u64)
+                ‖ signer
+authorization = signer ‖ signature (128)
+address       = 0 (u8) ‖ account address (32)
+```
+
+| Field | Meaning |
+|---|---|
+| `network`, `genesis` | The network ID and the genesis block hash of the chain |
+| `function`, `arguments` | The function tag and its arguments. An `address` argument is written as `address` above |
+| `salt` | 32 random bytes |
+| `state_root` | A known global state root |
+| `expires_at` | A block height, exclusive, nonzero |
+| `base_fee`, `priority_fee` | Microcredits |
+| `signer` | An `address`. The authorization repeats it |
+
+The transaction ID is the Merkle root of the existing fixed-depth transaction tree over one `TransactionLeaf` of variant `3`, index 0, whose ID is `hash_bhp1024("aleo/builtin/intent/v1" || body)`. The signature covers `"aleo/builtin/v1" || body` with the account byte-signing API (`PrivateKey::sign_bytes`, `Signature::verify_bytes`). Re-signing the same body yields the same ID.
+
+**Admission** (`VM::check_builtin_at`, run instead of `check_transaction`): `network == N::ID`; `genesis` is this chain's; `state_root` is a known root strictly before the block; `height < expires_at`; the ID equals the recomputed root; the signature verifies under `signer`; `base_fee >= OPERATION_COST + storage(size)`; `base_fee + priority_fee` within `MAX_FEE` with checked arithmetic; no unknown tag, kind, length or trailing byte. Replay protection is the salt, the unique-ID rule (the committed ID index also records aborted IDs), and the mandatory expiry. There are no account nonces, so a sender's intents need no order.
+
+**Finalize** (`VM::finalize_builtin`), fee first, then the action in a nested atomic scope:
+
+| Outcome | Stored as | Effect |
+|---|---|---|
+| Fee unpayable from `credits.aleo/account[signer]` | aborted | nothing |
+| Fee paid, action fails | `RejectedBuiltin` (confirmed tag 5) | only the fee persists |
+| Fee paid, action succeeds | `AcceptedBuiltin` (confirmed tag 4) | fee and action writes, in canonical order |
+
+**Limits.** A built-in has no limit of its own. It has a compute spend and counts against the transaction spend limit, the batch spend limit and the block spend limit exactly as an execution does; a built-in over a limit is treated as an execution over that limit is. The spend of a transfer is the finalize cost of `credits.aleo/transfer_public`, so a built-in transfer and a proved one weigh the same in a block. The spend of a vote is priced from the existing cost table:
+
+```
+spend     = (fixed + entries * per_entry) / ARC_0005_COMPUTE_DISCOUNT
+per_entry = sign.verify + 2 * get(address)
+fixed     = 2 * get(u8) + set(u8, 2 * u32) + set(u8, u64)
+```
+
+The compute spend does not enter the fee: the base fee stays `OPERATION_COST` plus storage. In practice the batch transmission limit binds before the spend limit does for transfers.
+
+#### Staking (tags 3 to 7)
+
+| Tag | Function | Arguments | Arguments of the finalize |
+|---|---|---|---|
+| 3 | `bond_validator` | `withdrawal: address, amount: u64, commission: u8` | `signer, withdrawal, amount, commission` |
+| 4 | `bond_public` | `validator: address, withdrawal: address, amount: u64` | `signer, validator, withdrawal, amount` |
+| 5 | `unbond_public` | `staker: address, amount: u64` | `signer, staker, amount` |
+| 6 | `claim_unbond_public` | `staker: address` | `staker` |
+| 7 | `set_validator_state` | `is_open: boolean` | `signer, is_open` |
+
+**The rule.** A staking built-in of function `f` is the finalize of `credits.aleo/f`, run unchanged by the node's finalize interpreter with the arguments above and no proof. The node does not re-implement the staking logic. The state it reads and writes is the state a proved call uses: `committee`, `delegated`, `bonded`, `unbonding`, `withdraw`, `metadata` and `account`. A proved call and a built-in call by the same account with the same arguments produce the same finalize operations for the function, and leave the same state once the fees are set aside. One difference follows from the fee being debited first: a built-in must pay its fee from the balance the signer has before the action, so a `claim_unbond_public` whose signer could pay only out of the claim is aborted.
+
+Each of these functions does two things in `credits.aleo`: a few checks that need no state, and the call of its finalize. The node makes those checks natively at admission, so a built-in that fails one never enters a block, as a call that cannot be proved never does: for `bond_validator`, `signer != withdrawal`, `amount >= 1,000,000` and `commission <= 100`; for `bond_public`, `amount >= 1,000,000` and `signer != validator`. The other three have none. If the finalize fails, the built-in is a `RejectedBuiltin` and only the fee persists.
+
+The compute spend of a staking built-in is the finalize cost of its function, as for the transfer:
+
+| Built-in | Size (bytes) | Minimum base fee (microcredits) | Compute spend (microcredits) |
+|---|---|---|---|
+| `bond_validator` | 390 | 1,390 | 4,702 |
+| `bond_public` | 422 | 1,422 | 4,102 |
+| `unbond_public` | 389 | 1,389 | 9,397 |
+| `claim_unbond_public` | 381 | 1,381 | 1,735 |
+| `set_validator_state` | 349 | 1,349 | 714 |
+| `transfer_public` | 389 | 1,389 | 1,305 |
+
+With these, validators can join and leave, and delegators can bond, move and withdraw stake, while every proof system is disabled.
+
+#### `transfer_public` (tag 11)
+
+Arguments `(recipient: address, amount: u64)`. Debits `credits.aleo/account[signer]` by `amount` and credits `account[recipient]`, with the checks of `credits.aleo/transfer_public`: sufficient balance, no overflow at the recipient. A self-transfer is accepted and changes only the fee. The payer and the recipient are ordinary `credits.aleo` public balances, so the explorer, REST and wallet views of balances are unchanged.
+
+#### Relation to ARC-52
+
+ARC-52 and this ARC specify one `Builtin` transaction. They agree on the transaction variant `3`, the body layout, the two signing domains, the transaction ID, the fee rule (`OPERATION_COST` plus storage, the fee debited first), and the confirmed tags 4 and 5. Whichever ARC activates first introduces the transaction; the other adds its functions and address kinds to it. Neither depends on the other.
+
+| | ARC-52 | This ARC |
+|---|---|---|
+| Signer | An account or a transparent address | An account |
+| Tags 0–2 | Transfers into, within and out of `credits_t.aleo` | Not used |
+| Tags 3–7 | Staking in `credits_t.aleo`, for a transparent signer | Staking in `credits.aleo`, for an account signer |
+| Tags 8–10 | Staking of an account with a transparent validator | Not used |
+| Tag 11 | Not used | `transfer_public` between two accounts |
+| Tag 12 | Not used | `protocol_vote` |
+
+A tag is valid only with the kinds of address that its function takes, so the staking tags can serve both ARCs: the signer's kind selects the program.
+
+The two drafts differ in two places, which must be settled before either activates:
+
+- **Limit per block.** ARC-52 limits a block to 64 built-ins. This ARC has no count limit: a built-in has a compute spend and counts against the spend limits (see *Limits*). A count limit would cap built-in transfers far below executions, and a vote would compete for the same 64 places.
+- **Transfers between accounts.** ARC-52 leaves them to `credits.aleo/transfer_public`, which needs a proof. This ARC adds tag 11 for them, because they must work while proofs are refused.
+
+### Proof systems
+
+A **proof system**, in this ARC, is a named way to prove a transaction that the node software supports. It is an entry in a registry. An entry is either one verifier, or a **combination** that requires a proof from each of several verifiers for the same statement. A combination is an entry of its own, with its own name, control key and switch. The names are fixed by the software, not by votes: a release adds an entry, and an ARC gives it a name and a control key.
+
+| Name | Control key | What it covers |
+|---|---|---|
+| `varuna` | `1u8` | Every Varuna proof, in the protocol version that the consensus version selects: execution proofs (with their inclusion proofs), fee proofs, and deployment verifying keys and certificates |
+
+A system is **enabled** unless its switch says otherwise; a system with no switch state is enabled. Every proof-carrying transaction is made under exactly one entry, and **rests on** that entry: its proofs, verifying keys and certificates are checked by that entry's rule. A transaction is acceptable in a block only if the entry it rests on is enabled in that block. The switches are independent: disabling one entry does not change another.
+
+Today the code admits one system, and one Varuna protocol version per height: the proof type is a Varuna proof, proof bytes carry a format byte that is always `1`, and the Varuna protocol version is a function of the consensus version. Nothing in the transaction format prevents a second system. The format byte of a proof is the natural place for a second system to identify its proofs, and a consensus version can accept two systems side by side as `V25` accepts two fee authorizations. The Varuna protocol versions are not separate systems: only one is accepted at a height, and `varuna` names whichever that is.
+
+**Combinations.** A transition to a new proof system can require two proofs of the same statement, one from the old system and one from the new, as hybrid schemes do in TLS. The registry then holds three entries, for example:
+
+| Entry | A transaction made under it carries | It is sound while |
+|---|---|---|
+| `varuna` | a Varuna proof | Varuna is sound |
+| `varuna_and_new` | a Varuna proof and a proof of the new system, for the same statement | either one is sound |
+| `new` | a proof of the new system | the new system is sound |
+
+Validators choose, entry by entry, which of these the network accepts. Typical states:
+
+| Situation | `varuna` | `varuna_and_new` | `new` |
+|---|---|---|---|
+| The new system is young and not yet trusted alone | enabled | enabled | disabled |
+| Varuna is judged unsound | disabled | enabled | enabled or disabled |
+| The new system is judged unsound | enabled | enabled | disabled |
+| Neither is trusted | disabled | disabled | disabled |
+
+Only `varuna` exists today. This ARC fixes the mechanism: named entries, one switch each, and one acceptance rule. The ARC that adds a system or a combination defines its proofs, its name and its key.
+
+**Programs under a new entry.** A program's verifying keys belong to one proof system. The ARC that adds a proof system decides, case by case, how a program deployed under `varuna` gets keys for the new entry: its circuits can be reused, or synthesized again automatically for the new system; where neither is possible, the program's owner upgrades it.
+
+### The proof switch vote
+
+A validator votes by signing a **vote message** with its validator key, off chain:
+
+```
+{ aleo_proof_switch: true, network_id: 0u16, system: 'varuna', action: 1u8, nonce: 0u64, expires: 25000000u32 }
+snarkos account sign --private-key-file <validator key> --message "<vote message>"
+```
+
+`system` is the name of one proof system, as an identifier literal, so a validator reads the name it signs for. `action` is `1` to disable that system and `2` to enable it; values `3` and `4` are reserved. There is no `duration`: the state is indefinite. `snarkos account sign` signs the field encoding of the value, which is what the node verifies, so validators need no new release to vote. The member name `aleo_proof_switch` and the member set differ from ARC-48's message, so no signature serves both controls. `nonce` is the system's own `nonce[k]`, independent of ARC-48's `nonce[0u8]` and of every other system's, so a vote on one control does not void in-flight signatures for another.
+
+Anyone submits the signatures as a built-in of tag `12`, `protocol_vote`, with arguments `(message, signatures)`: the message's five fields, with the system as its control key, and up to 64 entries of `(kind, address, signature)`. A list of more than 64 entries has no encoding. With 64 signatures the transaction is 10,669 bytes and its minimum fee is 23,765 microcredits (about 0.024 credits); with 40 it is 6,805 bytes and 10,261 microcredits. The submitter pays; validators pay nothing. The action step of `finalize_builtin`:
+
+1. **Checks the message.** `network_id == N::ID`; `system` is a proof system with control key `k` (a name the software does not support has no encoding); `nonce == nonce[k]` (absent means 0); `H < expires`; `action` is `1` or `2`; and the action is a change: `1` only while no disable of that system is in force or pending, `2` only while one is. The nonce and the window are read from the block's own state at that point, so two votes in one block are tallied in order and the second sees the first.
+2. **Builds the committee** from `credits.aleo/committee` and `delegated` in the **committed** state after block `H − 1`, with the helper block rewards already use. The tally does not depend on bonds earlier in the same block.
+3. **Tallies.** Every listed address is a committee member and no address is listed twice. `support` is the sum of `delegated[v]` over the listed validators; delegators count through their validator. The vote passes if `support >= committee.quorum_threshold()` and every signature verifies under its address over the message's fields. Signatures are verified last, so a list short of the threshold costs no signature check. One bad entry fails the whole vote.
+4. **Applies.** Action `1` writes `freeze[k] = { start: H + 1, end: u32::MAX }`; action `2` writes `{ start: 0, end: 0 }`. Both increment `nonce[k]`. The writes are ordinary mapping updates and enter the block's finalize root like any built-in's.
+
+If any step fails, the built-in is a `RejectedBuiltin` and only the fee persists, exactly ARC-48's "lost race, fee charged" behavior. Its stored rejection reason names `aleo_protocol_controls.aleo` and `protocol_vote`.
+
+**No change to the program source.** `aleo_protocol_controls.aleo` has a `constructor`, so a source change moves its checksum, and every `submit_votes` request signs that checksum. The first `V24` block creates exactly its current mappings, and a replay must reproduce that finalize root. The switches therefore use the existing `freeze` and `nonce` mappings, whose keys are `u8`: one key per proof system, starting at `1u8` for `varuna`; key `0u8` stays ARC-48's deployment freeze. `submit_votes` touches only key `0u8`. The Leo source and the committed verifying key are untouched.
+
+### Consensus rule while a proof system is disabled
+
+For a block at height `H` with `CONSENSUS_VERSION(H) >= V26` and a proof system with control key `k`, let `P = aleo_protocol_controls.aleo/freeze[k]` in the **committed** state after block `H − 1`. The system is **disabled** in block `H` if `P.start <= H < P.end`. Then, for a transaction that rests on a disabled system:
+
+| Transaction | Treatment |
+|---|---|
+| `Deploy` whose verifying keys or certificates are of a disabled system | Frozen, as ARC-48: rejected and charged if it passes ARC-48's cheap checks with a signature fee; aborted with a proof fee. ARC-48's rules, including one deployment per public fee payer per block, apply unchanged. |
+| `Execute` that rests on a disabled system, with a signature `fee_public` | **Rejected and charged** if it passes the cheap checks below; otherwise aborted. Stored as a `RejectedExecute`. `Process::verify_execution` never runs. |
+| `Execute` that rests on a disabled system, with no fee or a fee whose proof is of a disabled system | **Aborted**, uncharged. Nothing can be charged without a proof. |
+| `Fee` | Aborted, as today. |
+| `Builtin` | Unchanged. |
+| Ratifications, solutions | Unchanged. |
+| A transaction that rests on an enabled system | Unchanged. |
+
+A transaction that rests on a disabled system is never verified in a block where that system is disabled. A verifier can still run there as part of another entry that is enabled, for example a combination.
+
+**With one system.** `varuna` is the only proof system today, so every deployment and every execution rests on it, and a `fee_private` carries a Varuna proof. While `varuna` is disabled, the table reads: every deployment is frozen; every execution with a signature `fee_public` is rejected and charged; every other execution is aborted. Until a second system exists, the last row of the table is empty. The rest of this section describes that case.
+
+**Cheap checks for an execution**, none of which touches a proof: it is within `MAX_TRANSACTION_SIZE`; it carries a fee of the signature kind; the fee names this execution ID; the base fee is at least the execution's minimum cost (storage and finalize terms, computed as `check_fee` computes them today) and the compute spend is within `TRANSACTION_SPEND_LIMIT`; no transition is restricted. Then ledger uniqueness and the signature fee check run: in the builder, in `prepare_for_speculate`; in the checker, in `check_transactions` on the `RejectedExecute`, as for a frozen deployment. The rejection reason is the existing VM reason naming the root program and function; reasons are stored beside the block, so no format changes.
+
+Because every public fee is a signature from `V26`, every honest execution caught by the switch is charged, not aborted. The only aborted executions are those with a `fee_private` or no fee.
+
+#### Implementation
+
+Against snarkVM `staging` at `fb3aea174`, beside ARC-48's deployment freeze:
+
+- **`VM::speculate`** and **`VM::check_speculate`** read `P` once per block with `FinalizeStore::get_value_confirmed`, beside the deployment freeze read, and pass `proofs_disabled` through `prepare_for_speculate`, `atomic_speculate`, `atomic_speculate_inner` and `should_abort_transaction`, with `deployments_frozen = deployments_frozen || proofs_disabled`.
+- **`VM::should_abort_transaction`**, run by builder and checker: a new "reject disabled" outcome for an execution that passes the cheap checks, beside "reject frozen".
+- **`VM::prepare_for_speculate`**, builder only: the signature fee check and ledger uniqueness for such executions, never `check_transaction`.
+- **`VM::atomic_speculate_inner`**: the `Execute` arm branches before `prepare_for_execution` when disabled and goes straight to the rejected path.
+- **`VM::check_speculate`**: before `check_transactions`, reject a block that, while disabled, lists an `AcceptedExecute` or `AcceptedDeploy`, or a `RejectedExecute` or `RejectedDeploy` whose fee is not a signature. **`VM::add_next_block`** runs the same check.
+- **`check_frozen_deployment_cheap`** requires a signature fee while disabled.
+- **`Process::verify_fee`** dispatches on the authorization kind, refuses the signature kind before `V25` and refuses the proof `fee_public` from `V26`.
+- **`VM::check_transaction`** short-circuits to `check_builtin_at` for a built-in; a built-in's compute spend is `builtin_compute_spend_in_microcredits`, and it enters the same spend checks as an execution's. **`VM::check_protocol_vote`** tallies a vote read-only against committed state, for node policy and tools.
+- **`ProofSwitchVote`** (literal, parse, from-value, mirroring `FreezeVote`) and `ProtocolVote` sit beside the built-in envelope in the block crate. **`aleo_protocol_controls.rs`** re-exports them and gains `read_proof_switch(store, height, system)`, keyed by the system's control key. **`ProofSystem`** is the registry, with the one entry `varuna`.
+
+The vote message and the switch state carry the system; the checks above ask whether `varuna` is disabled, because it is the only system. The ARC that adds a second system extends them to ask which entry a transaction rests on.
+
+So a vote passed in block `h` takes effect from `h + 1`, and the order of votes, built-ins and executions within a block never matters.
+
+#### Design rationale
+
+- **Reject and charge, not abort.** Aborted transactions are stored as IDs only and pay nothing, and `max_aborted_transactions` equals block capacity. Aborting would let any validator ignoring node policy fill blocks with free proof-carrying executions, a denial-of-service vector created by the switch. A rejected execution costs one Schnorr verification and a fee finalize, less than a built-in transfer, and pays for its own storage, so no per-block cap is needed; one would only turn charged rejections into free aborts.
+- **No delay.** ARC-48's 60-block delay protects a deployer's name premium (up to 100,000 credits). Here a caught honest execution loses only its fee, and every block of delay is a block in which an attacker who can forge proofs keeps forging. A certificate can stay in the DAG until it falls 100 rounds behind the last commit, and each block advances the committed round by at least 2, so up to about 50 blocks of already-certified executions can be caught and charged. The ARC accepts that.
+- **Indefinite, fail-closed.** In the scenario this ARC exists for, Varuna stays unsound until a new proof system ships, which takes weeks to months. A bounded window that lapses because a renewal was late, or because a third of stake was unreachable, reopens the chain to forged proofs silently. ARC-48 chose expiry because a stuck deployment freeze is a nuisance; a stuck proof disable is the point. The enable vote covers false alarms.
+- **A built-in, not a new variant, for the vote.** A fourth transaction variant would duplicate the envelope, replay rules, store, mempool and REST work the built-in already has.
+- **A consensus rule, not a signing policy.** Executions certified before the vote are already in the DAG, and block validity must not depend on any node's local policy.
+- **Signed fees before the switch.** With proof fees still legal, a proof-fee execution caught by the switch could only be aborted, a free path. The `V25`/`V26` split gives wallets one version to migrate and makes the switch charge every honest execution from the day it can be used.
+
+### Node policy (snarkOS, not consensus)
+
+From the block after a disable of a system passes until its enable, nodes:
+
+- refuse every transaction that rests on that system. For `varuna` this is every transaction that carries a proof (bytes beginning `[1, 0]`, `[1, 1]` or `[1, 2]`: deployments, executions and fee transactions): at the REST broadcast route (error `proofs_disabled`, beside ARC-48's `deployments_frozen`), in the memory pool and the worker, and on peer receipt. The worker and the routers refuse from the first two bytes, before deserializing;
+- never admit, gossip or propose them. A node still stores and signs a peer's batch that holds such transactions, because batch validity is not local policy; the consensus rule then rejects or aborts them;
+- drop proof-carrying transactions queued before the vote, without charge, and forget their IDs in the seen cache so they can be gossiped again after an enable;
+- admit, verify and gossip built-ins (`[1, 3]`) as they do executions. Built-ins share the executions queue of the memory pool and compete with executions by priority fee; they have no queue, budget or priority of their own.
+- hold a `protocol_vote` built-in that passes the tally at the tip (`VM::check_protocol_vote`) outside the queue: it is not refused or evicted for fee or capacity, and it is sent to the workers first. A node holds one such vote per vote message, and checks it again before sending; a vote that no longer passes is dropped. A vote that does not pass the tally, or a second one with the same message, is an ordinary built-in. So a flood of high-fee transactions cannot keep a quorum's vote out, and replayed signatures cannot use the exemption as a free path. The exemption does not cover the REST verification lanes or transactions held back for an unknown state root.
+
+The deployment-freeze policy becomes an admission policy with one window for deployments and one per proof system, read from `freeze[0u8]` and `freeze[1u8]` at the next height and cached as the freeze is today. Wallets and SDKs should check `GET /{network}/program/aleo_protocol_controls.aleo/mapping/freeze/1u8` before proving.
+
+**Peer message version.** The release bumps the peer message version at `V26`. From `V26`, nodes disconnect peers that do not enforce the switch, so old nodes cannot relay proof-carrying transactions to upgraded ones during a disable. Like any message version bump, this disconnects every node that has not upgraded.
+
+### `snarkos` commands
+
+```
+snarkos developer transfer-public --recipient <address> --amount <microcredits> [--priority-fee 0] [--expires-in 300] --private-key-file <key> --endpoint <node> --broadcast [--wait] [--store <file>]
+snarkos developer bond-validator --withdrawal <address> --amount <microcredits> --commission <0-100> ...
+snarkos developer bond-public --validator <address> --withdrawal <address> --amount <microcredits> ...
+snarkos developer unbond-public --staker <address> --amount <microcredits> ...
+snarkos developer claim-unbond-public --staker <address> ...
+snarkos developer set-validator-state --open|--closed ...
+
+snarkos developer proof-switch payload [--system varuna] --action disable|enable [--expires-in 28800] --endpoint <node>
+snarkos account sign --private-key-file <validator key> --message "<vote message>"
+snarkos developer proof-switch tally   --payload "<vote message>" --signatures <file> --endpoint <node>
+snarkos developer proof-switch submit  --payload "<vote message>" --signatures <file> --private-key-file <funded key> --endpoint <node> --broadcast [--wait] [--priority-fee 0] [--transaction-expires-in 300]
+snarkos developer proof-switch status  --endpoint <node>
+```
+
+The five staking commands take the same options as `transfer-public`; `...` stands for them. Each builds, signs and broadcasts one staking built-in. It checks the stateless rules of its function before it queries a node, and refuses a signer that cannot pay: a bond needs the amount plus the fee, the others the fee only. `--commission` is a percentage. The signer is:
+
+- for `bond-validator` and `set-validator-state`, the validator;
+- for `bond-public`, the delegator;
+- for `unbond-public`, the withdrawal address of the staker that `--staker` names, or of that staker's validator;
+- for `claim-unbond-public`, any account. It pays the fee and must already hold it; the credits go to the staker's withdrawal address.
+
+`transfer-public` builds, signs and broadcasts a built-in transfer: it reads a recent state root from the node, sets `expires_at` to the tip plus `--expires-in` (default 300 blocks), draws a salt, quotes the minimum fee with the VM's formula, and prints the transaction ID. Each run draws a new salt and so makes a new transaction; `--store` saves the signed transaction, which can be sent again under the same ID after an uncertain broadcast. `payload` reads the named system's nonce and the tip height from the node and prints the vote message; `--system` defaults to `varuna`. The message holds the system's name in single quotes, so it goes inside double quotes on a command line. `tally` sends nothing: it reads the height, the system's nonce and window and `/committee/latest` from the node, checks the collected signatures against them and prints signed stake against the threshold, flagging bad, duplicate and non-member signatures. `tally` and `submit` also refuse a vote on a stale nonce, an expired vote, and a vote that would not change the state. `submit` runs the same checks, refuses to send short of the threshold or before `V26`, and sends one `protocol_vote` built-in that lists only the signatures that count, the 64 with the largest stake if there are more, because one bad entry fails the whole vote. With `--wait`, it fails unless the submission was accepted; a submission that lost a race to another vote is rejected and its fee charged. `status` shows the switch state and the nonce of every proof system, the committee and the threshold.
+
+### Activation
+
+1. Release `V25` with the signature fee. Both fee kinds are accepted. Wallets and SDKs move to signature fees during this version.
+2. Release `V26` with the proof-fee refusal, built-in transactions, the vote and the consensus rule. The network starts `V26` with proofs enabled.
+
+Neither version changes state at its activation block: `freeze` and `nonce` exist since `V24`, and no new mapping is created. The fee check reads the consensus version at the tip, as every fee check does today, so signature fees are accepted from the block after the first `V25` block and proof `fee_public` is refused from the block after the first `V26` block. Built-ins, votes and the switch read the version at the block that includes them, so they are valid in the first `V26` block.
+
+### Usage
+
+**Daily.** Exchanges, custodians and validators can send public credits with `transfer-public` or an SDK equivalent at any time. The fee is about 1,400 microcredits for a plain transfer. Wallets should support receiving and sending built-in transfers before `V26` activates on mainnet, so the path is proven before it is needed.
+
+**Emergency.** Validators are alerted through the usual upgrade channels. A coordinator prints the vote message with `payload`, each operator signs it and returns the signature, and anyone runs `submit` once `tally` shows the threshold. From the next block, no proof of the named system is accepted. Validators should publish the reason and a plan: in the real scenario, the plan is a release that adds a replacement proof system, which starts enabled while `varuna` stays off. The enable vote is for a false alarm. Operators need no funds, but should keep the validator key reachable for signing and rehearse on testnet.
+
+**While `varuna` is disabled**, users should know plainly: no program can be called, so `transfer_public_to_private`, `join`, `split` and every private transfer stop; no record can be spent or created; no deployment, upgrade or amendment is possible; credits held by programs cannot move; `fee_private` is unusable; staking that goes through a program other than `credits.aleo`, or through a record, stops. Built-in transfers between account addresses, built-in bonding, delegating, unbonding and claiming, the vote, block production, rewards and REST reads work.
+
+### Test Cases
+
+**Signed fee.**
+
+- A `fee_public` with a signature verifies natively; the same transaction with a proof verifies; the two transaction IDs are equal.
+- Each check fails alone: wrong `tcm`, wrong `scm`, wrong `tpk`, altered amount, priority or ID, zero amount, zero ID, an output future with a changed payer or total, a different signer, a `snarkos account sign` signature over the same fields, a `fee_private` with a signature, a message with a checksum appended.
+- Before `V25` a signature fee is refused; at `V25` both kinds pass; from `V26` a proof `fee_public` is refused and a proof `fee_private` passes.
+- Equivalence: for random `(amount, priority, id, key)` the native check accepts exactly the transitions the circuit produces and rejects every single-field mutation.
+- Bytes, JSON and string round trips for variant 2; variant 3 fails.
+- A deployment and an execution with signature fees are accepted and finalized; their `RejectedDeploy` and `RejectedExecute` forms carry the signature fee and pass `check_speculate`.
+
+**Built-in transfer.**
+
+- Accepted transfer; fee-only rejection on insufficient balance; unpayable fee aborted; self-transfer; overflow at the recipient; two intents with different salts settle twice; re-signing one intent keeps the ID and settles once; expiry at the exact boundary; unknown and too-new state root; wrong network; wrong genesis; trailing bytes; an address kind other than `0` and an unassigned tag (0–2, 8–10, 13 and above) have no encoding.
+- A transfer's compute spend equals that of a `credits.aleo/transfer_public` execution. A mix of built-ins and executions that crosses the block spend limit aborts the transactions past it, in order; the checker accepts the block at the limit and refuses it one microcredit below. 130 built-ins in one block are accepted when within the spend limit.
+- Store: insert, rollback, reinsert, reopen.
+- Before `V26`: refused and aborted; at `V26`: accepted from the next block.
+
+**Built-in staking.**
+
+- For each of the five functions, a built-in and a proved call by the same account with the same arguments leave the same state, apart from the fee, and have the same compute spend.
+- Each stateless check is refused at admission. A finalize failure is rejected with only the fee charged: a bond below the minimum, a bond to a closed validator, an unbond by an address that is not the withdrawal address, a claim before the unbonding height, `set_validator_state` by a non-validator.
+- A full cycle with built-ins only: a validator bonds and joins the committee, a delegator bonds, the validator closes, the delegator unbonds and later claims; balances add up.
+- While `varuna` is disabled, the cycle still works, and a validator bonded by a built-in counts in the tally of a later vote.
+- An address argument with a kind other than `0` has no encoding.
+
+**Proof switch.**
+
+- A disable passes at the threshold and fails one microcredit below. Stale nonce, expired, wrong network, non-member, duplicate member, bad signature, disable while disabled and enable while enabled all fail with the fee charged. A list of 65 entries does not parse.
+- From the next block: an execution with a signature fee is a `RejectedExecute` with its fee charged and `Process::verify_execution` never runs; with a `fee_private` it is aborted; a deployment is frozen and charged with a signature fee; a built-in transfer is accepted; a vote, a transfer and an execution in one block, in every order.
+- Builder blocks pass `check_speculate`; a block that, while disabled, lists an `AcceptedExecute`, an `AcceptedDeploy`, or a rejected one with a proof fee fails before `check_transactions` and in `add_next_block`.
+- An enable restores executions and deployments from the next block; `nonce[1u8]` is 2; `freeze[0u8]` and `nonce[0u8]` are untouched throughout; an ARC-48 freeze and the switch coexist in both orders.
+- Boundaries: heights `h − 1` to `h + 2` around a vote in block `h`; an execution certified before the vote and committed as late as GC allows is charged, not accepted; a restart keeps the state; replay from genesis reproduces every finalize root.
+- Activation: before `V26` a vote built-in is refused; the first `V26` block creates no mappings and changes no finalize root beyond its transactions; the second accepts a vote.
+- Systems: a vote that names an unknown system has no encoding and does not parse; a vote for `varuna` reads and writes key `1u8` only; a signature over a message with another `system` does not count.
+- Committee changes between signing and finalize: a member that left stops counting; a member that joined is not required, because only signers are listed.
+
+**Node.**
+
+- While disabled, clients and validators refuse deployments, executions and fee transactions over REST (`proofs_disabled`) and from peers without deserializing them, admit and gossip built-ins, drop queued proof-carrying transactions, and accept them again after an enable. The message from `payload` signed by `snarkos account sign` verifies in `tally` and in the VM. `transfer-public` and the VM produce the same bytes and ID.
+- Devnet rehearsal with four validators: built-in transfers; four signatures over a disable; an in-flight execution rejected and charged; deployments frozen; transfers while disabled; an enable; executions accepted again; restart all four and replay from genesis.
+
+## Reference Implementations
+
+Draft companion branches in snarkVM (`feat/fee-public-signature`, `feat/builtin-transfer-public`, `feat/proof-switch`) and snarkOS, to be linked when opened.
+
+## Dependencies
+
+- **snarkVM:** consensus versions `V25` and `V26`, the signature fee and its native check, the built-in transaction and its stores, the vote tally, and the consensus rule.
+- **snarkOS:** admission policy, built-in classification in the mempool, worker, REST and router, the `transfer-public`, staking and `proof-switch` commands, and the message version bump.
+- **SDK and wallets:** stop proving `fee_public` and emit the signature kind before `V26`; build and parse built-in transfers and staking; surface `freeze[1u8]`.
+- **Explorers and indexers:** the new transaction variant `3`, confirmed tags 4 and 5, and the fee authorization variant 2.
+- **Ledger app:** no change. It signs requests and never proves.
+
+### Backwards Compatibility
+
+This is a consensus change in two steps, `V25` and `V26`; validators must upgrade before each as for any consensus version. From `V26`, nodes that have not upgraded are disconnected by the peer message version bump. No existing transaction ID, block format or stored format changes: the signature fee is a new value of an existing variant byte, and built-ins are a new transaction variant and two new confirmed tags. Rejected executions use the existing `RejectedExecute` format. A wallet that still proves `fee_public` at `V26` has its transactions refused; nothing else breaks.
+
+## Security & Compliance
+
+- **Power granted.** A two-thirds quorum can stop every transaction that rests on a named proof system until it votes again; with one system, that is every program on the network. It cannot move or take anyone's credits, change the program, or stop built-in transfers and rewards. That quorum can already halt the chain or censor any transaction, so the vote adds no new power, only a faster, uniformly enforced way to use it. Validators should publish the reason and the plan with each use.
+- **The forged-proof window.** An attacker who can forge proofs can mint public credits, drain program balances and forge an ARC-48 thaw until the disable lands. The window is detection, signature collection (hours, by the ARC-48 experience) and one block; the rule adds no delay. The switch bounds the damage; it does not prevent the first hours of it. Coordinators should keep `expires` short, rehearse on testnet, and alert on `freeze[1u8]` and on supply anomalies.
+- **What is frozen, not lost.** While disabled, private balances, records and program-held credits stay in place. Stake bonded from an account address can still be unbonded and claimed with built-ins. They wait for the proof system that replaces Varuna. Program-held credits cannot move at all, because a program address has no signing key.
+- **Signature replay.** A fee signature binds the network through `function_id`, the execution through `r2`, and is unique through the existing `tcm`, `tpk`, input-ID and transition-ID sets. Its `tpk` and `scm` are outside the transition ID; the native check pins both, and a Schnorr `(challenge, response)` cannot be altered without the key. A vote signature binds `network_id`, `nonce[1u8]` and `expires`, and must be a change of state. A built-in body binds the network, the genesis hash, a known state root, an exclusive expiry and a salt, and its ID is unique across accepted and aborted IDs. Across forks, the same as any transaction today.
+- **Denial of service.** No free path: a caught execution pays its fee, a built-in pays `OPERATION_COST` plus storage and counts against the spend limits like an execution, an unpayable fee is aborted, and the vote needs funded submitters. Nodes drop proof-carrying transactions before deserializing them while disabled.
+- **Validator failures.** A compromised key signs one vote and cannot reach the threshold alone; its signatures die with `expires` or the nonce. If more than a third of stake is unreachable, no vote passes in either direction, and AleoBFT does not finalize blocks either, so the rule loses nothing.
+- **Signed votes.** A signature cannot be withdrawn: anyone holding it can submit it until `expires` or until the nonce moves. Validators should sign only messages they want counted, and should not pre-sign disables with a long expiry for a coordinator to hold: that would give one party a power the quorum does not have today.
+- **Consensus-critical native code.** The native `fee_public` check and the built-in transfer re-implement program logic in Rust. They must match `credits.aleo` exactly (nonzero amount and ID, checked addition, the future's shape, balance and overflow checks) and are tested against the circuit and the program on random inputs. The staking built-ins re-implement only the few stateless checks of each function body; the staking logic itself is the program's finalize, run as written.
+- **The tally reads `credits.aleo` state, not the committee AleoBFT uses for the round.** They can briefly differ. This is harmless, as in ARC-48: the result is one committed value every node reads identically.
+- **Names are fixed by the software.** A vote can only name a proof system that the running release supports; it cannot add one, and a vote that names anything else has no encoding. A system added by a later release starts enabled, and the switches of the other systems keep their state across the upgrade.
+- **A stuck disable.** If the quorum disables `varuna` and does not re-enable it, the network runs as a public-transfer ledger until an enable vote passes or a release adds another proof system. The cost is every use listed under *Usage*. It is undone by one enable vote at the same threshold.
+
+### Alternatives considered
+
+- **A new canonical-bytes fee signature** (as the built-in uses): a new signing domain, new SDK and Ledger code, and a new replay design, for no gain in binding over the request signature every wallet already produces.
+- **Signature fees only at `V25`:** breaks every wallet on activation day.
+- **A new `Fee` bytes version:** unnecessary; the variant byte already discriminates, and old readers fail closed on an unknown variant.
+- **One switch for every proof:** simpler while there is one system, but it cannot express the migration this ARC exists for, in which the old system stays off and its replacement runs. A switch per named system costs one message member and one mapping key.
+- **One vote for the whole accepted set:** one message could state every entry's state at once, and disable several entries atomically. A vote per entry is easier to read and to sign for, each entry keeps its own nonce, and the usual case is one entry. Votes for several entries can be signed together and can land in one block.
+- **A numeric system ID in the vote message:** validators should read the name of what they disable in the text they sign.
+- **A bounded disable window with renewals:** fails open on a broken proof system.
+- **A 60-block delay, as ARC-48:** the window belongs to the attacker; a caught execution loses only its fee.
+- **Abort every transaction while disabled:** a free path onto the chain.
+- **Verify a proof-fee execution's fee proof to charge it:** defeats the purpose.
+- **A fourth transaction variant for votes:** duplicates the built-in's envelope, replay rules, store, mempool and REST work.
+- **Per-validator on-chain votes:** rejected by ARC-48; validators would need public balances and a release.
+- **Moving ARC-48's freeze vote to the native path:** not needed, because a disable freezes deployments by implication and `submit_votes` works whenever proofs are enabled. Actions `3` and `4` are reserved so a later ARC can add it.
+- **Staking built-ins in Rust:** re-implementing both halves of each `credits.aleo` staking function natively would put a second copy of the staking rules on the only path that works in an emergency. Running the program's own finalize avoids that.
+- **No staking while disabled:** a disable can last months. A committee that cannot change cannot replace a validator that fails, and if more than a third of stake goes offline neither blocks nor the enable vote can pass.
+- **A built-in `transfer_public_to_private`:** a record output needs a proof for its commitment and encryption binding.
+- **A validator-local flag:** rejected by ARC-48; block validity must not depend on local policy.
+- **A coordinator-held pre-signed disable:** lets one party disable proofs at will, a new unilateral power.
+
+### Open questions
+
+1. **The `V26` schedule.** One version after `V25` on a fixed date, or tied to a measured share of signature fees on chain? The switch is usable only from `V26`, so the interval between `V25` and `V26` is the grace period for wallets and also the time the network stays without the switch. It should be short. The length and the wording of the wallet deadline need further review before this ARC is final.
+2. **Pre-signed votes.** Whether any pre-signing is acceptable, for example with an expiry of a few hours.
+3. **Reserved actions `3` and `4`** for the ARC-48 freeze and thaw: reserve now, or leave to the ARC that needs them.
+4. **Default built-in expiry.** 300 blocks (~15 minutes) is proposed; wallets with slow broadcast paths may want longer.
+5. **ARC-52.** The limit per block and the transfer between accounts, as listed under *Relation to ARC-52*.
+6. **Version numbers.** `V25` is shared with ARC-50 and other changes in the same release; several changes can activate at one version. If that release's schedule moves, these versions and the message version shift with it.
+
+## References
+
+- [ARC-48: Deployment Freeze by Validator Vote](../arc-0048)
+- [ARC-50: Retire the Prover Puzzle](../arc-0050)
+- [ARC-52: Transparent Accounts (T-Addresses)](https://github.com/aleo-labs-protocol/ARCs/pull/164), a proposal under review
+- [ARC-7: Stake-Weighted Governance on Aleo](../arc-0007)
