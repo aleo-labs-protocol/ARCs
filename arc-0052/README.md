@@ -58,7 +58,7 @@ The address doesn't include the public key. The key is revealed the first time t
 | `delegated` | `[u8; 65]` | `u64` |
 | `withdraw` | `[u8; 65]` | `[u8; 65]` |
 | `metadata` | `u8` (0 committee count, 1 delegator count) | `u32` |
-| `pool` | `u8` | `u64` (unused, see *Open questions*) |
+| `pool` | `u8` | `u64` |
 
 Keys are t-address bytes. A legacy account delegating to a transparent validator is keyed as `0x00 ‖ legacy address ‖ zero padding`.
 
@@ -177,24 +177,6 @@ Links to the snarkVM and snarkOS changes will be added.
 ### Backwards Compatibility
 
 This is a consensus change from `V_T`. Existing accounts, programs and transactions work as before, and v1 headers and certificates are unchanged. Anything that parses blocks has to learn the new transaction variant, the two confirmed variants, and v2 headers, certificates and committees. Explorers that show staking rewards should read both programs.
-
-## Security & Compliance
-
-- Funds in an ML-DSA-65 account, and certificates from ML-DSA-65 validators, don't rely on discrete-log hardness. Legacy and P-521 accounts are still exposed to a quantum attacker, and moving funds is up to each holder.
-- A t-address keeps its public key private until it first signs.
-- Each body is tied to one network, genesis, recent state root and expiry, and its ID can only be confirmed once. Signatures use their own domains, separate from validator messages.
-- P-521 signatures must be low-`s`, and the ID doesn't cover the signature, so re-signing can't produce a second valid transaction.
-- Each `Builtin` transaction costs one native signature check before it reaches the mempool. They can be up to about 5.3 kB, which the storage fee and the 64-per-block cap keep in check.
-- Mixed committees and v2 certificates are new consensus code. Each v2 certificate is bound to its genesis and its round's committee.
-- At 116 characters, Bech32m can miss some errors with four or more wrong characters. Wallets should double-check addresses before large transfers.
-
-## Open questions
-
-1. `pool` is declared but never used. It should be specified or dropped.
-2. Is a flat 1,000 microcredits right for staking calls, which write more than transfers?
-3. An existing validator can't move to a t-address without unbonding first. Is a migration path needed?
-4. Should t-addresses be able to delegate to legacy validators?
-5. Should accounts be able to use ML-DSA-87 (category 5) as well as ML-DSA-65?
 
 ## References
 
