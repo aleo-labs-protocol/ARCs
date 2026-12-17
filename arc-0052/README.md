@@ -10,23 +10,51 @@ created: 2026-12-17
 
 ## Abstract
 
-Every Aleo account is controlled by a Schnorr key on Edwards BLS12-377. A large enough quantum computer could forge those signatures and move any public balance or stake.
+Aleo accounts are secured by Schnorr signatures and Diffie-Hellman encryption on Edwards BLS12-377. A large enough quantum computer could break the discrete log on that curve, and with it both.
 
-This ARC adds transparent accounts, or t-addresses, controlled by an ML-DSA-65 key (post-quantum) or an ECDSA P-521 key (classical). They hold public balances and stake in a new built-in program, `credits_t.aleo`, and move funds with a new native `Builtin` transaction that is signed directly instead of proven. T-addresses can also run validators, which sign batches with their new keys in the same committee as Schnorr validators.
+This ARC is the first step toward post-quantum Aleo accounts. It adds t-addresses: transparent accounts controlled by an ML-DSA-65 key (FIPS 204, post-quantum) or an ECDSA P-521 key (FIPS 186-5, classical). A t-address can hold a public balance, stake, and run a validator. Its transactions use a new native `Builtin` type that carries a signature instead of a proof, and its balances and stake live in a new built-in program, `credits_t.aleo`. Nothing about it goes through Varuna.
 
-This is the first stage of Aleo's move to post-quantum cryptography. It protects public funds and consensus signatures first, because they can be moved to new keys without changing the proof system. T-address balances are public. Private records are out of scope and will be addressed in later stages, and legacy accounts and `credits.aleo` don't change.
+Private accounts come later, as z-addresses that add an ML-KEM-768 view key for receiving private records. Existing addresses keep working as they do today.
 
 ## Motivation
 
-Making Aleo post-quantum means replacing account keys, validator keys, the proof system and the record model. The first two are the most direct way to steal funds or attack consensus, and they don't depend on the others, so this ARC starts there.
+### What has to change
 
-Public balances and bonded stake are protected by nothing but an account signature. Letting holders move them to an ML-DSA-65 key protects them now, without waiting for a post-quantum version of the proof system and record model.
+An Aleo address today is one point on Edwards BLS12-377, and it is both the view key and the spend key. As a view key, it is the public key that records are encrypted to, through a Diffie-Hellman exchange with the record nonce. As a spend key, it commits to the Schnorr key that signs transitions, inside the circuit, and that validators use to sign batches. The address is the public key itself, not a hash of it, so anyone who can solve discrete log on the curve can recover the view key of every address that has been shared, and forge its signatures.
 
-The same goes for consensus. Batch certificates are signed with validator Schnorr keys, so forged signatures from enough stake could certify batches. Validators that sign with ML-DSA-65 remove that risk one at a time, with no flag day.
+These two failures are different. A signature only needs to hold until the funds move, so migrating to a new key in time fixes it completely. Encryption has no such fix. Record ciphertexts and nonces stay on chain, so an attacker can collect them now and decrypt them later. Both the spend key and the view key need post-quantum replacements.
 
-P-521 is there for operators and custodians whose HSMs and key services support NIST curves but not ML-DSA yet. It is not quantum-resistant.
+### Why two kinds of address
 
-Transfers and bonds are a signature check and a few mapping writes. Proving them would mean verifying ML-DSA inside a circuit, which ARC-51 estimates at about 24 million constraints. Checked natively, a `Builtin` transaction is about 0.4 kB with a legacy signer and 5.3 kB with ML-DSA-65.
+No post-quantum key can be both a KEM public key and a signing public key, so a new private address needs two: an ML-KEM-768 view key to receive records, and a signing key such as ML-DSA-65 to spend. The signing key can be replaced by its hash, as Bitcoin does with pay-to-hash addresses, because the signer reveals it when it signs. The KEM key can't, because the sender needs the whole key to encapsulate to it. An ML-KEM-768 public key alone is 1,184 bytes, so any address that carries one is over a kilobyte.
+
+Many of Aleo's biggest users never receive private transfers. Exchanges, custodians and bridges like NEAR deal only in public deposits and withdrawals. Making their addresses carry a key they'll never use would break their systems for no benefit.
+
+So we propose two kinds of address. A t-address has only a hashed spend key. It's 65 bytes, close to today's 32, and it's all an exchange or bridge needs. A z-address adds the ML-KEM-768 view key for private records. Zcash uses the same split, so many users and integrators already understand it.
+
+### Staged rollout
+
+Having two kinds of address also lets us ship in stages, which is a strong reason on its own.
+
+Private transfers need a new proving system. Aleo proves record encryption and checks spend signatures inside Varuna circuits, and ML-KEM and ML-DSA are both built on standard hashes that are expensive there; ARC-51 estimates about 24 million constraints to verify one ML-DSA-65 signature. Moving to a binary-field proving system will take time.
+
+T-addresses don't wait on it. Their signatures are verified natively by validators and never go into a circuit, so they can ship now. Validators can start signing with post-quantum keys first, one at a time, by registering under a t-address, which protects consensus long before private transfers are ready. Holders can move public funds and stake at the same time. With a single address type, nothing could ship until everything was ready.
+
+Ethereum and Zcash took the same path. Ethereum is moving validators first, and Zcash is shipping post-quantum transparent addresses before private ones.
+
+### Crypto-agility
+
+A t-address is a one-byte scheme tag followed by a BLAKE2b-512 hash of the tag and the public key, not the key itself. So every t-address is 65 bytes, whether the key behind it is a 1,952-byte ML-DSA-65 key or a 67-byte compressed P-521 key.
+
+That means we can add signing schemes later, such as a hash-based scheme or ML-DSA-87, by assigning each a new tag and defining its key and signature encodings. The address length, its text form, and how wallets, exchanges and `credits_t.aleo` store it all stay the same. Post-quantum cryptography is still settling, and this lets Aleo add or retire schemes without another address change.
+
+### Why ML-DSA-65 and P-521
+
+ML-DSA-65 is a NIST standard (FIPS 204) built on the same module-lattice assumptions as ML-KEM-768, at the same security level, NIST category 3. HSMs and hardware wallets support it or plan to, and NEAR, Stellar and others already use it for accounts.
+
+P-521 lets custodians whose HSMs support NIST curves, but not ML-DSA yet, move off BLS12-377 keys now. Like any elliptic-curve scheme it falls to Shor's algorithm, so they'll need to move again later.
+
+We're leaving out hash-based signatures for now. The standardized one, SLH-DSA (FIPS 205), is slow to sign on hardware wallets and slow to verify, including in circuit. The faster variants other chains use, such as XMSS and SHRINCS, are each custom, and several are stateful, which breaks custodians' HSM backup and recovery. One can be added later under a new tag.
 
 ## Specification
 
@@ -44,6 +72,8 @@ t-address = scheme (1 byte) ‖ BLAKE2b-512(scheme ‖ public_key) (64 bytes)
 The text form is Bech32m with the prefix `aleot`, and it is always 116 characters. That is longer than BIP-173's 90-character limit, so decoders have to allow it. Anything with another length, an unknown tag or non-zero padding is invalid.
 
 The address doesn't include the public key. The key is revealed the first time the account signs, and it must hash to the address.
+
+A new scheme is added by assigning an unused tag and specifying its public key and signature encodings and how they are verified. Decoders reject tags they don't know, so a new scheme activates at a consensus version like any other change.
 
 ### `credits_t.aleo`
 
@@ -175,7 +205,7 @@ Links to the snarkVM and snarkOS changes will be added.
 
 ### Backwards Compatibility
 
-This is a consensus change from `V_T`. Existing accounts, programs and transactions work as before, and v1 headers and certificates are unchanged. Anything that parses blocks has to learn the new transaction variant, the two confirmed variants, and v2 headers, certificates and committees. Explorers that show staking rewards should read both programs.
+This is a consensus change from `V_T`. Existing accounts, programs and transactions work as before, and v1 headers and certificates are unchanged. `credits.aleo` keeps its code, but its staking calls also check the shared validator and delegator limits, and reject addresses that are transparent aliases or that already have a position in `credits_t.aleo`. Anything that parses blocks has to learn the new transaction variant, the two confirmed variants, and v2 headers, certificates and committees. Explorers that show staking rewards should read both programs.
 
 ## References
 
