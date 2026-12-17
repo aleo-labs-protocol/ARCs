@@ -299,7 +299,7 @@ The deployment-freeze policy becomes an admission policy with one window for dep
 ### `snarkos` commands
 
 ```
-snarkos developer transfer-public --recipient <address> --amount <microcredits> [--priority-fee 0] [--expires-in 300] --private-key-file <key> --endpoint <node> --broadcast [--wait] [--store <file>]
+snarkos developer transfer-public --recipient <address> --amount <microcredits> [--priority-fee 0] [--expires-in 300] --private-key-file <key> --endpoint <node> (--broadcast [--wait] | --dry-run | --store <file>)
 snarkos developer bond-validator --withdrawal <address> --amount <microcredits> --commission <0-100> ...
 snarkos developer bond-public --validator <address> --withdrawal <address> --amount <microcredits> ...
 snarkos developer unbond-public --staker <address> --amount <microcredits> ...
@@ -309,7 +309,7 @@ snarkos developer set-validator-state --open|--closed ...
 snarkos developer proof-switch payload [--system varuna] --action disable|enable [--expires-in 28800] --endpoint <node>
 snarkos account sign --private-key-file <validator key> --message "<vote message>"
 snarkos developer proof-switch tally   --payload "<vote message>" --signatures <file> --endpoint <node>
-snarkos developer proof-switch submit  --payload "<vote message>" --signatures <file> --private-key-file <funded key> --endpoint <node> --broadcast [--wait] [--priority-fee 0] [--transaction-expires-in 300]
+snarkos developer proof-switch submit  --payload "<vote message>" --signatures <file> --private-key-file <funded key> --endpoint <node> [--priority-fee 0] [--transaction-expires-in 300] (--broadcast [--wait] | --dry-run | --store <file>)
 snarkos developer proof-switch status  --endpoint <node>
 ```
 
@@ -320,7 +320,7 @@ The five staking commands take the same options as `transfer-public`; `...` stan
 - for `unbond-public`, the withdrawal address of the staker that `--staker` names, or of that staker's validator;
 - for `claim-unbond-public`, any account. It pays the fee and must already hold it; the credits go to the staker's withdrawal address.
 
-`transfer-public` builds, signs and broadcasts a built-in transfer: it reads a recent state root from the node, sets `expires_at` to the tip plus `--expires-in` (default 300 blocks), draws a salt, quotes the minimum fee with the VM's formula, and prints the transaction ID. Each run draws a new salt and so makes a new transaction; `--store` saves the signed transaction, which can be sent again under the same ID after an uncertain broadcast. `payload` reads the named system's nonce and the tip height from the node and prints the vote message; `--system` defaults to `varuna`. The message holds the system's name in single quotes, so it goes inside double quotes on a command line. `tally` sends nothing: it reads the height, the system's nonce and window and `/committee/latest` from the node, checks the collected signatures against them and prints signed stake against the threshold, flagging bad, duplicate and non-member signatures. `tally` and `submit` also refuse a vote on a stale nonce, an expired vote, and a vote that would not change the state. `submit` runs the same checks, refuses to send short of the threshold or before `V26`, and sends one `protocol_vote` built-in that lists only the signatures that count, the 64 with the largest stake if there are more, because one bad entry fails the whole vote. With `--wait`, it fails unless the submission was accepted; a submission that lost a race to another vote is rejected and its fee charged. `status` shows the switch state and the nonce of every proof system, the committee and the threshold.
+`transfer-public` builds, signs and broadcasts a built-in transfer: it reads a recent state root from the node, sets `expires_at` to the tip plus `--expires-in` (default 300 blocks), draws a salt, quotes the minimum fee with the VM's formula, and prints the transaction ID. Each run draws a new salt and so makes a new transaction. `--store` saves the signed transaction instead of sending it; the saved bytes can be sent, and sent again after an uncertain broadcast, under one ID. `--dry-run` prints the transaction and sends nothing. `payload` reads the named system's nonce and the tip height from the node and prints the vote message for the network that `--network` names; `--system` defaults to `varuna`. The message holds the system's name in single quotes, so it goes inside double quotes on a command line. `tally` sends nothing: it reads the height, the system's nonce and window and `/committee/latest` from the node, checks the collected signatures against them and prints signed stake against the threshold, flagging bad, duplicate and non-member signatures. `tally` and `submit` also refuse a vote on a stale nonce, an expired vote, and a vote that would not change the state. `submit` runs the same checks, refuses to send short of the threshold or before `V26`, and sends one `protocol_vote` built-in that lists only the signatures that count, the 64 with the largest stake if there are more, because one bad entry fails the whole vote. With `--wait`, it fails unless the submission was accepted; a submission that lost a race to another vote is rejected and its fee charged. `status` shows the switch state and the nonce of every proof system, the committee and the threshold.
 
 ### Activation
 
@@ -381,7 +381,13 @@ Neither version changes state at its activation block: `freeze` and `nonce` exis
 
 ## Reference Implementations
 
-Draft companion branches in snarkVM (`feat/fee-public-signature`, `feat/builtin-transfer-public`, `feat/proof-switch`) and snarkOS, to be linked when opened.
+Draft pull requests, stacked in this order:
+
+1. [aleo-labs-protocol/snarkVM#4038](https://github.com/aleo-labs-protocol/snarkVM/pull/4038): the signed `fee_public`, and the consensus versions `V25` and `V26`.
+2. [aleo-labs-protocol/snarkVM#4039](https://github.com/aleo-labs-protocol/snarkVM/pull/4039): built-in transactions, including staking.
+3. [aleo-labs-protocol/snarkVM#4040](https://github.com/aleo-labs-protocol/snarkVM/pull/4040): the vote and the consensus rule.
+4. snarkOS: built-in transactions in the node, and the `transfer-public` and staking commands (to be linked).
+5. snarkOS: the admission policy and the `proof-switch` commands (to be linked).
 
 ## Dependencies
 
