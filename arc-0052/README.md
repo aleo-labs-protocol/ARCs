@@ -30,7 +30,7 @@ No post-quantum key can be both a KEM public key and a signing public key, so a 
 
 Some exchanges, custodians, and bridges on Aleo deal only in public deposits and withdrawals. Making their addresses carry a key they'll never use would break their systems for no benefit.
 
-So we propose two kinds of address. A t-address has only a hashed spend key. It's 65 bytes, close to today's 32, and it's all an exchange or bridge needs. A z-address adds the ML-KEM-768 view key for private records. Zcash uses the same split, so many users and integrators already understand it.
+So we propose two kinds of address. A t-address has only a hashed spend key. It's 65 bytes, and it's all an exchange or bridge needs. A z-address will add the ML-KEM-768 view key for private records. Zcash uses the same split, so many users and integrators already understand it.
 
 ### Staged rollout
 
