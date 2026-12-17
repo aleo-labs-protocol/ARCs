@@ -38,7 +38,7 @@ Having two kinds of address also lets us ship in stages, which is a strong reaso
 
 Private transfers need a new proving system. Aleo proves record encryption and checks spend signatures inside Varuna circuits, and ML-KEM and ML-DSA are both built on standard hashes that are expensive there; ARC-51 estimates about 24 million constraints to verify one ML-DSA-65 signature.
 
-We will start with t-addresses to begin making progress now. Their signatures are verified natively by validators and never go into a circuit, so they can ship now. Validators can start signing with post-quantum keys first, one at a time, by registering under a t-address, which protects consensus long before private transfers are ready. Holders can move public funds and stake at the same time. With a single address type, nothing could ship until everything was ready.
+We will start with t-addresses to begin making progress now. Their signatures are verified natively by validators and never go into a circuit, so they don't depend on the new proving system. Validators can start signing with post-quantum keys first, one at a time, by registering under a t-address, which protects consensus long before private transfers are ready. Holders can move public funds and stake at the same time. With a single address type, nothing could ship until everything was ready.
 
 Ethereum and Zcash took the same path. Ethereum is moving validators first, and Zcash is shipping post-quantum transparent addresses before private ones.
 
