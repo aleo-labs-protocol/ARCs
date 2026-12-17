@@ -2,7 +2,7 @@
 arc: 53
 title: "Proof switch: validators vote to stop accepting a proof system"
 authors: Aleo Labs
-discussion: TBD
+discussion: https://github.com/aleo-labs-protocol/ARCs/discussions/166
 topic: Protocol
 status: Draft
 created: 2026-12-15
