@@ -28,7 +28,7 @@ These two failures are different. A signature only needs to hold until the funds
 
 No post-quantum key can be both a KEM public key and a signing public key, so a new private address needs two: an ML-KEM-768 view key to receive records, and a signing key such as ML-DSA-65 to spend. The signing key can be replaced by its hash, as Bitcoin does with pay-to-hash addresses, because the signer reveals it when it signs. The KEM key can't, because the sender needs the whole key to encapsulate to it. An ML-KEM-768 public key alone is 1,184 bytes, so any address that carries one is over a kilobyte.
 
-Many of Aleo's biggest users never receive private transfers. Exchanges, custodians and bridges like NEAR deal only in public deposits and withdrawals. Making their addresses carry a key they'll never use would break their systems for no benefit.
+Some exchanges, custodians, and bridges on Aleo deal only in public deposits and withdrawals. Making their addresses carry a key they'll never use would break their systems for no benefit.
 
 So we propose two kinds of address. A t-address has only a hashed spend key. It's 65 bytes, close to today's 32, and it's all an exchange or bridge needs. A z-address adds the ML-KEM-768 view key for private records. Zcash uses the same split, so many users and integrators already understand it.
 
