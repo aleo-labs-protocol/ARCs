@@ -387,8 +387,8 @@ Draft pull requests, stacked in this order:
 1. [aleo-labs-protocol/snarkVM#4038](https://github.com/aleo-labs-protocol/snarkVM/pull/4038): the signed `fee_public`, and the consensus versions `V25` and `V26`.
 2. [aleo-labs-protocol/snarkVM#4039](https://github.com/aleo-labs-protocol/snarkVM/pull/4039): built-in transactions, including staking.
 3. [aleo-labs-protocol/snarkVM#4040](https://github.com/aleo-labs-protocol/snarkVM/pull/4040): the vote and the consensus rule.
-4. snarkOS: built-in transactions in the node, and the `transfer-public` and staking commands (to be linked).
-5. snarkOS: the admission policy and the `proof-switch` commands (to be linked).
+4. [aleo-labs-protocol/snarkOS#4910](https://github.com/aleo-labs-protocol/snarkOS/pull/4910): built-in transactions in the node, and the `transfer-public` and staking commands.
+5. [aleo-labs-protocol/snarkOS#4911](https://github.com/aleo-labs-protocol/snarkOS/pull/4911): the admission policy and the `proof-switch` commands.
 
 ## Dependencies
 
