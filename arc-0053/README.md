@@ -13,8 +13,8 @@ created: 2026-12-15
 This ARC lets validators stop the network from accepting the proofs of a named proof system by an on-chain, stake-weighted vote, while public credits keep moving. The software supports one proof system today, `varuna`; the mechanism is the same for every system added later.
 
 - From consensus version `V25`, a public fee (`credits.aleo/fee_public`) can be authorized by the payer's account signature instead of a Varuna proof. Wallets already produce this signature when they authorize a fee; they stop proving it. Transaction IDs do not change.
+- From `V25`, a **built-in transaction** moves public credits between two addresses, or bonds, delegates, unbonds and claims stake, with one account signature and no proof. It is checked natively, pays a public fee, and is available at all times, not only in an emergency.
 - From `V26`, a proof-authorized `fee_public` is refused. Every public fee is a signature.
-- From `V26`, a **built-in transaction** moves public credits between two addresses, or bonds, delegates, unbonds and claims stake, with one account signature and no proof. It is checked natively, pays a public fee, and is available at all times, not only in an emergency.
 - From `V26`, validators can vote to **disable, by name, any proof system the software supports**, and to enable it again. The vote names one system; each system has its own switch. They sign a short message with `snarkos account sign`, as for ARC votes and ARC-48. Anyone submits the signatures as a built-in transaction. The node tallies them against the committee by stake; a submission carrying `total * 2 / 3 + 1` of committee stake passes. The vote is never inside a proof, so a forged proof cannot cast it, and it works while proofs are refused.
 - From the block after a disable passes, every transaction that rests on a proof of the disabled system is refused: a deployment is frozen (as in ARC-48) and an execution is **rejected with its fee charged**, without the proof being verified. Nodes refuse such transactions at the edge. Because `varuna` is the only system today, disabling it stops every deployment and every execution.
 - The disabled state is **indefinite**. It ends only when the same quorum passes an enable vote.
@@ -38,8 +38,8 @@ ARC-48 notes that its own vote is an execution with the signature checks inside 
 
 | Parameter | Value |
 |---|---|
-| Signed `fee_public` accepted | `V25` |
-| Proof `fee_public` refused; built-ins and the vote accepted; switch enforced | `V26` |
+| Signed `fee_public` accepted; built-in transfers and staking accepted | `V25` |
+| Proof `fee_public` refused; the `protocol_vote` built-in accepted; switch enforced | `V26` |
 | Threshold (disable and enable) | `total * 2 / 3 + 1` of committee stake (`Committee::quorum_threshold`) |
 | Vote list length | 64 `(address, signature)` entries |
 | Default vote `expires` | 28,800 blocks (~1 day) after the message is printed (a `snarkos` default, not a protocol parameter) |
@@ -47,7 +47,7 @@ ARC-48 notes that its own vote is an execution with the signature checks inside 
 | Switch state, per system | `aleo_protocol_controls.aleo/freeze[k]` and `nonce[k]`, where `k` is the system's control key |
 | Disable window | `{ start: H + 1, end: u32::MAX }` for a vote passed in block `H`; indefinite |
 | Delay | 0 blocks beyond the one implied by reading committed state |
-| Built-in compute spend | `transfer_public`: the finalize cost of `credits.aleo/transfer_public` after the ARC-5 discount, 1,305 microcredits at `V26`. `protocol_vote`: 992 plus about 2,700 per entry; 108,976 for 40 entries and 173,767 for 64 |
+| Built-in compute spend | `transfer_public`: the finalize cost of `credits.aleo/transfer_public` after the ARC-5 discount, 1,305 microcredits from `V25`. `protocol_vote`: 992 plus about 2,700 per entry; 108,976 for 40 entries and 173,767 for 64 |
 | `OPERATION_COST` | 1,000 microcredits per built-in |
 | Built-in storage term | `n` microcredits for a built-in of `n` bytes up to 5,000; `floor(n² / 5,000)` above (the execution storage formula) |
 | Built-in function tags | 3 `bond_validator`, 4 `bond_public`, 5 `unbond_public`, 6 `claim_unbond_public`, 7 `set_validator_state`, 11 `transfer_public`, 12 `protocol_vote`. Tags 0–2 and 8–10 belong to ARC-52 |
@@ -281,6 +281,7 @@ So a vote passed in block `h` takes effect from `h + 1`, and the order of votes,
 - **A built-in, not a new variant, for the vote.** A fourth transaction variant would duplicate the envelope, replay rules, store, mempool and REST work the built-in already has.
 - **A consensus rule, not a signing policy.** Executions certified before the vote are already in the DAG, and block validity must not depend on any node's local policy.
 - **Signed fees before the switch.** With proof fees still legal, a proof-fee execution caught by the switch could only be aborted, a free path. The `V25`/`V26` split gives wallets one version to migrate and makes the switch charge every honest execution from the day it can be used.
+- **Built-ins before the vote.** Built-in transfers and staking do not depend on the proof-fee refusal, so they start with the signed fee at `V25`. Wallets and exchanges can use them for a full version before the switch exists. Only the vote waits for `V26`, for the reason above.
 
 ### Node policy (snarkOS, not consensus)
 
@@ -294,7 +295,7 @@ From the block after a disable of a system passes until its enable, nodes:
 
 The deployment-freeze policy becomes an admission policy with one window for deployments and one per proof system, read from `freeze[0u8]` and `freeze[1u8]` at the next height and cached as the freeze is today. Wallets and SDKs should check `GET /{network}/program/aleo_protocol_controls.aleo/mapping/freeze/1u8` before proving.
 
-**Peer message version.** The release bumps the peer message version at `V26`. From `V26`, nodes disconnect peers that do not enforce the switch, so old nodes cannot relay proof-carrying transactions to upgraded ones during a disable. Like any message version bump, this disconnects every node that has not upgraded.
+**Peer message version.** Nodes from before `V25` cannot parse a built-in transaction, so built-ins are relayed under the peer message version of `V25`. The release bumps the peer message version again at `V26`. From `V26`, nodes disconnect peers that do not enforce the switch, so old nodes cannot relay proof-carrying transactions to upgraded ones during a disable. Like any message version bump, this disconnects every node that has not upgraded.
 
 ### `snarkos` commands
 
@@ -324,14 +325,14 @@ The five staking commands take the same options as `transfer-public`; `...` stan
 
 ### Activation
 
-1. Release `V25` with the signature fee. Both fee kinds are accepted. Wallets and SDKs move to signature fees during this version.
-2. Release `V26` with the proof-fee refusal, built-in transactions, the vote and the consensus rule. The network starts `V26` with proofs enabled.
+1. Release `V25` with the signature fee, built-in transfers and built-in staking. Both fee kinds are accepted. Wallets and SDKs move to signature fees during this version.
+2. Release `V26` with the proof-fee refusal, the `protocol_vote` built-in and the consensus rule. The network starts `V26` with proofs enabled.
 
-Neither version changes state at its activation block: `freeze` and `nonce` exist since `V24`, and no new mapping is created. The fee check reads the consensus version at the tip, as every fee check does today, so signature fees are accepted from the block after the first `V25` block and proof `fee_public` is refused from the block after the first `V26` block. Built-ins, votes and the switch read the version at the block that includes them, so they are valid in the first `V26` block.
+Neither version changes state at its activation block: `freeze` and `nonce` exist since `V24`, and no new mapping is created. The fee check reads the consensus version at the tip, as every fee check does today, so signature fees are accepted from the block after the first `V25` block and proof `fee_public` is refused from the block after the first `V26` block. Built-ins, votes and the switch read the version at the block that includes them, so built-in transfers and staking are valid in the first `V25` block, and votes and the switch in the first `V26` block.
 
 ### Usage
 
-**Daily.** Exchanges, custodians and validators can send public credits with `transfer-public` or an SDK equivalent at any time. The fee is about 1,400 microcredits for a plain transfer. Wallets should support receiving and sending built-in transfers before `V26` activates on mainnet, so the path is proven before it is needed.
+**Daily.** Exchanges, custodians and validators can send public credits with `transfer-public` or an SDK equivalent at any time. The fee is about 1,400 microcredits for a plain transfer. Wallets should support receiving and sending built-in transfers from `V25`, so the path is proven before the switch can be used.
 
 **Emergency.** Validators are alerted through the usual upgrade channels. A coordinator prints the vote message with `payload`, each operator signs it and returns the signature, and anyone runs `submit` once `tally` shows the threshold. From the next block, no proof of the named system is accepted. Validators should publish the reason and a plan: in the real scenario, the plan is a release that adds a replacement proof system, which starts enabled while `varuna` stays off. The enable vote is for a false alarm. Operators need no funds, but should keep the validator key reachable for signing and rehearse on testnet.
 
@@ -353,7 +354,7 @@ Neither version changes state at its activation block: `freeze` and `nonce` exis
 - Accepted transfer; fee-only rejection on insufficient balance; unpayable fee aborted; self-transfer; overflow at the recipient; two intents with different salts settle twice; re-signing one intent keeps the ID and settles once; expiry at the exact boundary; unknown and too-new state root; wrong network; wrong genesis; trailing bytes; an address kind other than `0` and an unassigned tag (0–2, 8–10, 13 and above) have no encoding.
 - A transfer's compute spend equals that of a `credits.aleo/transfer_public` execution. A mix of built-ins and executions that crosses the block spend limit aborts the transactions past it, in order; the checker accepts the block at the limit and refuses it one microcredit below. 130 built-ins in one block are accepted when within the spend limit.
 - Store: insert, rollback, reinsert, reopen.
-- Before `V26`: refused and aborted; at `V26`: accepted from the next block.
+- Before `V25`: refused and aborted; accepted in the first `V25` block.
 
 **Built-in staking.**
 
@@ -370,7 +371,7 @@ Neither version changes state at its activation block: `freeze` and `nonce` exis
 - Builder blocks pass `check_speculate`; a block that, while disabled, lists an `AcceptedExecute`, an `AcceptedDeploy`, or a rejected one with a proof fee fails before `check_transactions` and in `add_next_block`.
 - An enable restores executions and deployments from the next block; `nonce[1u8]` is 2; `freeze[0u8]` and `nonce[0u8]` are untouched throughout; an ARC-48 freeze and the switch coexist in both orders.
 - Boundaries: heights `h − 1` to `h + 2` around a vote in block `h`; an execution certified before the vote and committed as late as GC allows is charged, not accepted; a restart keeps the state; replay from genesis reproduces every finalize root.
-- Activation: before `V26` a vote built-in is refused; the first `V26` block creates no mappings and changes no finalize root beyond its transactions; the second accepts a vote.
+- Activation: before `V26` a vote built-in is refused and aborted, also at `V25`, where a built-in transfer in the same block is accepted; the first `V26` block creates no mappings and changes no finalize root beyond its transactions; the second accepts a vote.
 - Systems: a vote that names an unknown system has no encoding and does not parse; a vote for `varuna` reads and writes key `1u8` only; a signature over a message with another `system` does not count.
 - Committee changes between signing and finalize: a member that left stops counting; a member that joined is not required, because only signers are listed.
 
@@ -393,13 +394,13 @@ Draft pull requests, stacked in this order:
 
 - **snarkVM:** consensus versions `V25` and `V26`, the signature fee and its native check, the built-in transaction and its stores, the vote tally, and the consensus rule.
 - **snarkOS:** admission policy, built-in classification in the mempool, worker, REST and router, the `transfer-public`, staking and `proof-switch` commands, and the message version bump.
-- **SDK and wallets:** stop proving `fee_public` and emit the signature kind before `V26`; build and parse built-in transfers and staking; surface `freeze[1u8]`.
+- **SDK and wallets:** stop proving `fee_public` and emit the signature kind before `V26`; build and parse built-in transfers and staking from `V25`; surface `freeze[1u8]`.
 - **Explorers and indexers:** the new transaction variant `3`, confirmed tags 4 and 5, and the fee authorization variant 2.
 - **Ledger app:** no change. It signs requests and never proves.
 
 ### Backwards Compatibility
 
-This is a consensus change in two steps, `V25` and `V26`; validators must upgrade before each as for any consensus version. From `V26`, nodes that have not upgraded are disconnected by the peer message version bump. No existing transaction ID, block format or stored format changes: the signature fee is a new value of an existing variant byte, and built-ins are a new transaction variant and two new confirmed tags. Rejected executions use the existing `RejectedExecute` format. A wallet that still proves `fee_public` at `V26` has its transactions refused; nothing else breaks.
+This is a consensus change in two steps, `V25` and `V26`; validators must upgrade before each as for any consensus version. Nodes that have not upgraded are disconnected by the peer message version bumps at `V25` and `V26`. No existing transaction ID, block format or stored format changes: the signature fee is a new value of an existing variant byte, and built-ins are a new transaction variant and two new confirmed tags. Rejected executions use the existing `RejectedExecute` format. A wallet that still proves `fee_public` at `V26` has its transactions refused; nothing else breaks.
 
 ## Security & Compliance
 
