@@ -383,7 +383,7 @@ One release, at `V25`, carries the signature fee, built-in transfers, built-in s
 
 ## Reference Implementations
 
-Pull requests, stacked in this order. They still implement an earlier draft, in which a second version, `V26`, refuses the proof `fee_public` and starts the vote and the switch; they are to be updated to this text.
+Draft pull requests, stacked in this order:
 
 1. [aleo-labs-protocol/snarkVM#4038](https://github.com/aleo-labs-protocol/snarkVM/pull/4038): the signed `fee_public`, and the consensus version `V25`.
 2. [aleo-labs-protocol/snarkVM#4039](https://github.com/aleo-labs-protocol/snarkVM/pull/4039): built-in transactions, including staking.
