@@ -4,8 +4,14 @@ title: "Proof switch: validators vote to stop accepting a proof system"
 authors: Aleo Labs
 discussion: https://github.com/aleo-labs-protocol/ARCs/discussions/166
 topic: Protocol
-status: Draft
+status: Active
 created: 2026-12-15
+signature_domain: aleo-gov-53-v1
+pass_threshold: 66
+quorum_threshold: 66
+voting_start: 25201000
+voting_end: 25372000
+snapshot: 25201000
 ---
 
 ## Abstract
