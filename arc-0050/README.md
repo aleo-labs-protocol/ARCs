@@ -681,8 +681,21 @@ supply, because they stop paying for the provers' two-thirds.
 
 ## Reference implementations
 
-Draft implementations for snarkVM and snarkOS exist and will be linked here
-when their pull requests are public.
+Draft pull requests, both tentative and written against release 5.2 and
+`V25`:
+
+- snarkVM: https://github.com/aleo-labs-protocol/snarkVM/pull/4032 defines
+  `ConsensusVersion::V25`, aborts candidate solutions without verifying them
+  when building a block, and rejects a block whose `solutions` field is
+  populated.
+- snarkOS: https://github.com/aleo-labs-protocol/snarkOS/pull/4906 adds the two
+  cutoffs for proposing and signing solutions, drops the solution and puzzle
+  messages and the `WorkerPing` solution IDs, and refuses the solution REST
+  routes.
+
+The drafts do not yet remove the prover node mode: a prover node exits once
+the chain reaches `V25`. Each pull request description lists what is still
+open.
 
 ## Dependencies
 
