@@ -2,7 +2,7 @@
 arc: 54
 title: "Post-quantum identities: a new form of `address`"
 authors: Aleo Labs
-discussion: # to be created
+discussion: https://github.com/aleo-labs-protocol/ARCs/discussions/170
 topic: Protocol
 status: Draft
 created: 2026-12-21
