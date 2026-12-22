@@ -150,16 +150,16 @@ Each use has a context of 16 ASCII bytes:
 | Context | Use | Message | Active from |
 |---|---|---|---|
 | `Aleo_Sig_BuiltIn` | A built-in transaction | The body of the transaction | `V25` |
-| `Aleo_Sig_Propose` | A batch that the validator proposes | The batch ID | `V25` |
-| `Aleo_Sig_Endorse` | A batch that another validator proposes | The batch ID | `V25` |
-| `Aleo_Sig_BftPeer` | The handshake between validators | The role of the signer and the hash of the handshake | `V25` |
-| `Aleo_Sig_P2pPeer` | The handshake with clients and provers | The nonces of the two peers | `V25` |
-| `Aleo_Sig_VoteMsg` | A vote in `protocol_vote` | The `message` argument of the built-in transaction | `V25` |
+| `Aleo_Sig_Propose` | A batch that the validator proposes | The batch ID | A later release |
+| `Aleo_Sig_Endorse` | A batch that another validator proposes | The batch ID | A later release |
+| `Aleo_Sig_BftPeer` | The handshake between validators | The role of the signer and the hash of the handshake | A later release |
+| `Aleo_Sig_P2pPeer` | The handshake with clients and provers | The nonces of the two peers | A later release |
+| `Aleo_Sig_VoteMsg` | A vote in `protocol_vote` | The `message` argument of the built-in transaction | A later release |
 | `Aleo_Sig_ProgOwn` | The owner's signature on a deployment | The deployment ID | A later ARC |
 | `Aleo_Sig_Program` | A message that a program checks | The bytes of the message | A later ARC |
 | `Aleo_Sig_Request` | A call in the new pool | Not defined yet | A later ARC |
 
-The last three rows reserve the strings. A later ARC defines their use.
+Rows 2 to 6 are the signatures of a validator. This ARC fixes their format, and they come into use when a validator can be a new identity (see "Validators"). The last three rows reserve the strings. A later ARC defines their use.
 
 ### Encodings
 
@@ -179,22 +179,22 @@ A long form also has the prefix `aleo`. This ARC does not define the rest of its
 |---|---|---|
 | A literal: mapping keys and values, inputs | Variant index `0`, then 32 bytes | Variant index `18`, then the 65 bytes. The literal type is still `address` |
 | The bits of a plaintext | The type ID, the size `253`, then 253 bits | The same type ID, the size `520`, then the 65 bytes in order, each with its least significant bit first |
-| Alone in a container | 32 bytes, no tag | A new version of the container. In it, each address is the kind byte and then 32 or 65 bytes |
+| Alone in a container | 32 bytes, no tag | The kind byte and then the 65 bytes, in a new version of the container |
 
-The containers that get a new version are the batch header, the batch certificate and the committee. They change at `V25`. The built-in transaction already writes a kind byte.
+The built-in transaction already writes a kind byte. The batch header, the batch certificate and the committee do not, and a future ARC specifies how they change (see "Validators").
 
 ### Built-in transactions
 
 A new identity acts through the `Builtin` transaction of ARC-53. This ARC refines ARC-53 in four places. The envelope, the function tags, the fee formula and the staking rule do not change.
 
-1. **Address kind 1.** Each address in a built-in transaction is a kind byte and a body. Kind `1` is a new identity. The signer, a recipient, a validator, a delegator, a withdrawal address and a voter can each have either kind.
+1. **Address kind 1.** Each address in a built-in transaction is a kind byte and a body. Kind `1` is a new identity. The signer, a recipient, a delegator and a withdrawal address can each have either kind. A validator and a voter have kind 0 until a later release (see "Validators").
 2. **Authorization.** For a signer of kind 1, the authorization is the signer and then a signature with the context `Aleo_Sig_BuiltIn` over the body.
-3. **Votes.** In `protocol_vote`, the entry of a voter of kind 1 is the kind, the identity and a signature with the context `Aleo_Sig_VoteMsg`.
+3. **Votes.** In `protocol_vote`, the entry of a voter of kind 1 is the kind, the identity and a signature with the context `Aleo_Sig_VoteMsg`. This entry comes into use when a validator can be a new identity.
 4. **State.** Balances and stake of new identities are entries in the existing `credits.aleo` mappings. The function tags of ARC-53 serve both kinds, and the kind does not select a program.
 
 The fee formula of ARC-53 applies. With ML-DSA-65, a transfer between two new identities is about 5.7 KB, and its minimum base fee is about 8,800 microcredits. For two old addresses the figures are 389 bytes and 2,694 microcredits. These figures are computed, not measured.
 
-An old address uses the built-in `transfer_public` to pay a new identity, and the built-in `bond_public` to delegate to a validator that is a new identity.
+An old address uses the built-in `transfer_public` to pay a new identity. A new identity uses the built-in `bond_public` to delegate to a validator.
 
 ### Consensus rules
 
@@ -205,7 +205,10 @@ An old address uses the built-in `transfer_public` to pay a new identity, and th
 
 ### Validators
 
-- **Batches.** A proposal and an endorsement carry a signature in the format above. The new versions of the batch header and the certificate hold it.
+The move of validators to new identities is a later stage. It ships in steps over several releases, so that each step is small.
+
+- **At `V25`, a validator is an old address.** A node rejects a `bond_validator` whose validator is a new identity, and a `protocol_vote` entry of kind 1. A new identity can delegate to a validator.
+- **Later.** A validator signs batches with the signature format of this ARC. In a first step it can sign the batch ID of today. The batch header, the batch certificate and the committee hold addresses and signatures, so they need new versions. A future ARC specifies how they change. [snarkOS#4917](https://github.com/aleo-labs-protocol/snarkOS/issues/4917) tracks the change of these containers and their IDs.
 - **Moving.** The committee and the stake mappings are keyed by `address`. A validator cannot change its identity in place. It unbonds, and then bonds again with its new identity. Each delegator unbonds, and then delegates again.
 - **Keys.** A new signing key gives a new identity. There is no way to change the key of an identity.
 
@@ -217,19 +220,22 @@ An old address uses the built-in `transfer_public` to pay a new identity, and th
 - A new form of program address ([snarkVM#4061](https://github.com/aleo-labs-protocol/snarkVM/issues/4061)).
 - Conversions and programs that must upgrade ([snarkVM#4069](https://github.com/aleo-labs-protocol/snarkVM/issues/4069)).
 - Account and program migration ([snarkVM#4068](https://github.com/aleo-labs-protocol/snarkVM/issues/4068)).
+- Validators that are new identities: the new versions of the batch header, the batch certificate and the committee, and the consensus version of that change. A future ARC specifies them ([snarkOS#4917](https://github.com/aleo-labs-protocol/snarkOS/issues/4917)).
 - A shorter signature form for validators ([snarkVM#4072](https://github.com/aleo-labs-protocol/snarkVM/issues/4072)).
 - A general call without a proof.
 
 ### Activation
 
-One consensus version, `V25`, activates everything in this ARC: the new identity and its encodings, address kind 1 in built-in transactions, the consensus rules, the pricing size, validator signatures by a new identity, and the new versions of the batch header, the certificate and the committee. This is the version that activates ARC-53, so a new identity can act from the first block in which built-in transactions exist.
+One consensus version, `V25`, activates the new identity and its encodings, address kind 1 in built-in transactions, the consensus rules and the pricing size. This is the version that activates ARC-53, so a new identity can act from the first block in which built-in transactions exist.
+
+Validators that are new identities come in a later release. A future ARC sets its consensus version.
 
 ### Usage
 
-- **Validators** create a new identity, bond with it through a built-in transaction, and sign batches with the new key.
+- **Validators** can create a new identity now, and can hold and delegate credits with it. They bond with it and sign batches with the new key in a later release.
 - **Exchanges and custodians** create new identities for deposits and withdrawals. One signing key in an HSM can serve many identities: each identity has its own `nk`, or with `kem_scheme` 0 its own tag.
 - **Holders** move public credits from an old address to a new identity with a built-in transfer.
-- **Until the new proof system,** a new identity can hold, transfer and stake credits, and a validator can vote. It cannot call a program or deploy one, and a program cannot pay it.
+- **Until the new proof system,** a new identity can hold, transfer and delegate credits. It cannot call a program or deploy one, and a program cannot pay it.
 
 ### Test Cases
 
@@ -247,7 +253,8 @@ Test vectors are to be added. They must cover:
 - a proof transaction that contains a new identity in each position of consensus rule 1;
 - a finalize scope that converts a new identity to `field`;
 - the pricing of a `set` before and after `V25`;
-- each staking built-in with addresses of both kinds, and a vote list with voters of both kinds.
+- each staking built-in with addresses of both kinds;
+- a `bond_validator` whose validator is a new identity, and a `protocol_vote` entry of kind 1, which are both rejected at `V25`.
 
 ## Reference Implementations
 
@@ -255,8 +262,8 @@ None yet. A partial prototype of an earlier design is described in the comments 
 
 ## Dependencies
 
-- **snarkVM:** the `address` type and its encodings, the signature format, address kind 1 in the built-in transaction, the consensus rules, the pricing size, and the new versions of the batch header, the certificate and the committee.
-- **snarkOS:** validator keys and signing, the two handshakes, and commands to create an identity and to sign.
+- **snarkVM:** the `address` type and its encodings, the signature format, address kind 1 in the built-in transaction, the consensus rules and the pricing size.
+- **snarkOS:** commands to create an identity and to sign. Validator keys, batch signing and the two handshakes follow in a later release.
 - **SDK and wallets:** create and parse new identities, build built-in transactions with a signer of kind 1, and check a long form.
 - **Explorers and indexers:** the 115-character text form, the literal variant 18, and the address kind byte.
 - **HSMs and custody systems:** ML-DSA-65 or P-521 signing over a 64-byte digest.
@@ -304,14 +311,11 @@ This section is a summary. [snarkVM#4055](https://github.com/aleo-labs-protocol/
 - This ARC supersedes ARC-52 in these parts: the format of the new address, the meaning of address kind 1, and the second credits program with its alias address and its own function tags.
 - This ARC refines ARC-53 in the four places that "Built-in transactions" lists.
 
-### Open questions
-
-1. The exact layouts of the new versions of the batch header, the certificate and the committee.
-
 ## References
 
 - [snarkVM#4054](https://github.com/aleo-labs-protocol/snarkVM/issues/4054): the problem statement.
 - [snarkVM#4055](https://github.com/aleo-labs-protocol/snarkVM/issues/4055): the proposal and the extended discussion.
+- [snarkOS#4917](https://github.com/aleo-labs-protocol/snarkOS/issues/4917): the batch header, the certificate, the committee and their IDs.
 - [ARC-48: Deployment Freeze by Validator Vote](../arc-0048)
 - [ARC-51](../arc-0051)
 - [ARC-52](https://github.com/aleo-labs-protocol/ARCs/pull/164)
