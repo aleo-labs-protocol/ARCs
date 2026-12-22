@@ -149,12 +149,12 @@ Each use has a context of 16 ASCII bytes:
 
 | Context | Use | Message | Active from |
 |---|---|---|---|
-| `Aleo_Sig_BuiltIn` | A built-in transaction | The body of the transaction | `V25` |
+| `Aleo_Sig_BuiltIn` | A built-in transaction | The bytes of the body (see "Built-in transactions") | `V25` |
 | `Aleo_Sig_Propose` | A batch that the validator proposes | The batch ID | `V25` |
 | `Aleo_Sig_Endorse` | A batch that another validator proposes | The batch ID | `V25` |
 | `Aleo_Sig_BftPeer` | The handshake between validators | The role of the signer and the hash of the handshake | `V25` |
 | `Aleo_Sig_P2pPeer` | The handshake with clients and provers | The nonces of the two peers | `V25` |
-| `Aleo_Sig_VoteMsg` | A vote in `protocol_vote` | The `message` argument of the built-in transaction | `V25` |
+| `Aleo_Sig_VoteMsg` | A vote in `protocol_vote` | The function tag and the 16 bytes of the vote (see "Built-in transactions") | `V25` |
 | `Aleo_Sig_ProgOwn` | The owner's signature on a deployment | The deployment ID | A later ARC |
 | `Aleo_Sig_Program` | A message that a program checks | The bytes of the message | A later ARC |
 | `Aleo_Sig_Request` | A call in the new pool | Not defined yet | A later ARC |
@@ -188,9 +188,49 @@ The built-in transaction already writes a kind byte. The batch header, the batch
 A new identity acts through the `Builtin` transaction of ARC-53. This ARC refines ARC-53 in four places. The envelope, the function tags, the fee formula and the staking rule do not change.
 
 1. **Address kind 1.** Each address in a built-in transaction is a kind byte and a body. Kind `1` is a new identity. The signer, a recipient, a validator, a delegator, a withdrawal address and a voter can each have either kind.
-2. **Authorization.** For a signer of kind 1, the authorization is the signer and then a signature with the context `Aleo_Sig_BuiltIn` over the body.
-3. **Votes.** In `protocol_vote`, the entry of a voter of kind 1 is the kind, the identity and a signature with the context `Aleo_Sig_VoteMsg`.
+2. **Authorization.** For a signer of kind 1, the authorization is the signer and then a signature with the context `Aleo_Sig_BuiltIn`. The message is the bytes of the body.
+3. **Votes.** In `protocol_vote`, the entry of a voter of kind 1 is the kind, the identity and a signature with the context `Aleo_Sig_VoteMsg`. The message is the function tag and the 16 bytes of the vote.
 4. **State.** Balances and stake of new identities are entries in the existing `credits.aleo` mappings. The function tags of ARC-53 serve both kinds, and the kind does not select a program.
+
+**Bytes.** Integers are little-endian, as in ARC-53.
+
+```
+address        = 0 (u8) ‖ account address (32)                  an old address
+               | 1 (u8) ‖ short form (65)                       a new identity
+
+body           = the body of ARC-53, with each address written as above
+authorization  = signer ‖ signature
+signature      = 128 bytes (Schnorr)                            for a signer of kind 0
+               | sig_scheme ‖ signing_public_key ‖ recv_hash ‖ sig    for a signer of kind 1
+```
+
+For a signer of kind 1, the message is the body, byte for byte as the transaction carries it:
+
+```
+digest = BLAKE2b-512["Aleo_Sig_BuiltIn"](short form of the signer ‖ body)
+```
+
+The body ends with the signer, so the digest covers the identity twice. The kind byte is not part of the short form.
+
+The arguments of `protocol_vote` (tag 12) are:
+
+```
+arguments      = vote ‖ count (u8) ‖ entry, count times
+vote           = network_id (u16) ‖ system (u8) ‖ action (u8) ‖ nonce (u64) ‖ expires (u32)
+entry          = 0 (u8) ‖ account address (32) ‖ signature (128)     a voter of kind 0
+               | 1 (u8) ‖ short form (65) ‖ signature                a voter of kind 1
+```
+
+`system` is the control key of the proof system. The vote is 16 bytes. A voter of kind 0 signs the fields of the vote message, as in ARC-53. A voter of kind 1 signs these bytes:
+
+```
+message = 12 (u8) ‖ vote                                        17 bytes
+digest  = BLAKE2b-512["Aleo_Sig_VoteMsg"](short form of the voter ‖ message)
+```
+
+The first byte is the function tag of `protocol_vote`. A later vote of another kind uses another tag, so a signature for one kind of vote is not valid for another.
+
+A reader finds the length of a signature of kind 1 from its `sig_scheme` byte. A scheme that is not active has no encoding. The transaction ID is computed as in ARC-53, over the body, and does not cover a signature.
 
 The fee formula of ARC-53 applies. With ML-DSA-65, a transfer between two new identities is about 5.7 KB, and its minimum base fee is about 8,800 microcredits. For two old addresses the figures are 389 bytes and 2,694 microcredits. These figures are computed, not measured.
 
