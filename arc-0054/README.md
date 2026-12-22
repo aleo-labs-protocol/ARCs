@@ -207,10 +207,11 @@ An old address uses the built-in `transfer_public` to pay a new identity, and th
 
 From `V25`, a new identity can be a validator. It bonds with a built-in transaction, proposes and endorses batches, and votes.
 
+- **A mixed committee.** A committee can hold old addresses and new identities at the same time. A certificate can carry signatures of both kinds. A quorum counts stake, and the kind of a validator does not change its weight. A validator that stays an old address keeps its key, its address and its Schnorr signatures, and it does nothing at `V25` except run the new software.
 - **Signatures.** A proposal and an endorsement carry a signature in the format above, over the batch ID.
 - **Containers.** The batch header, the batch certificate and the committee must hold a new identity where they hold an address, and a new signature where they hold a signature. This ARC does not define their byte layouts. They are left to the implementation.
 - **IDs.** The batch ID, the certificate ID and the committee ID are computed as today, with BHP, over the new bytes. Their move away from BHP is a later stage, and a future ARC specifies it ([snarkOS#4917](https://github.com/aleo-labs-protocol/snarkOS/issues/4917)).
-- **Moving.** The committee and the stake mappings are keyed by `address`. A validator cannot change its identity in place. It unbonds, and then bonds again with its new identity. Each delegator unbonds, and then delegates again.
+- **Moving.** Validators and delegators move one at a time, each when it chooses. There is no date by which all must move, and no step that the committee takes together. The committee and the stake mappings are keyed by `address`, so a validator cannot change its identity in place. It unbonds, and then bonds again with its new identity. Each delegator unbonds, and then delegates again. A delegator of either kind can delegate to a validator of either kind.
 - **Keys.** A new signing key gives a new identity. There is no way to change the key of an identity.
 
 ### What this ARC does not specify
@@ -253,7 +254,8 @@ Test vectors are to be added. They must cover:
 - a finalize scope that converts a new identity to `field`;
 - the pricing of a `set` before and after `V25`;
 - each staking built-in with addresses of both kinds, and a vote list with voters of both kinds;
-- a batch that a new identity proposes, and a certificate with signers of both kinds.
+- a batch that a new identity proposes, and a certificate with signers of both kinds that reaches a quorum only with both;
+- a delegation in each of the four combinations of delegator kind and validator kind.
 
 ## Reference Implementations
 
@@ -271,6 +273,8 @@ None yet. A partial prototype of an earlier design is described in the comments 
 ### Backwards Compatibility
 
 This is a consensus change at one version, `V25`. Old addresses keep every encoding, and every stored value, transaction and block decodes as today. A node from before `V25` rejects literal variant 18 as an unknown variant.
+
+No account has to move at `V25` or at any later date that this ARC sets. Old addresses keep working: transactions with proofs, built-in transactions, staking and validator signatures. Validators and delegators move to new identities one at a time, and the committee can hold both kinds for as long as needed.
 
 Two things change for existing users:
 
