@@ -302,6 +302,8 @@ A signature that is valid for `submit_votes` is valid for the built-in. The cont
 
 **Why in this ARC.** A deployment freeze is the milder control, and validators may want it while proofs are refused or in doubt. Before this change it needed a proof, so it could not be cast while `varuna` is disabled, and a forged proof could forge a thaw. With both controls in one built-in, one rule answers how validators vote on a protocol control: they sign a message, and the node tallies it against the committee.
 
+It also keeps the vote open to future kinds of validator identity. A vote that a proof checks can only accept a signature that is practical to verify in a circuit. [ARC-54](https://github.com/aleo-labs-protocol/ARCs/pull/169), a proposal under review, adds identities whose signatures are not: with `submit_votes`, a validator with such an identity could not vote on a deployment freeze at all. The node verifies the signatures of a `protocol_vote` in its own code, and each entry of the list carries a kind byte, so an ARC that adds a kind of identity can add its signature to both controls at once.
+
 ### Consensus rule while a proof system is disabled
 
 For a block at height `H` with `CONSENSUS_VERSION(H) >= V25` and a proof system with control key `k`, let `P = aleo_protocol_controls.aleo/freeze[k]` in the **committed** state after block `H − 1`. The system is **disabled** in block `H` if `P.start <= H < P.end`. Then, for a transaction that rests on a disabled system:
@@ -528,5 +530,6 @@ This ARC was updated after its vote opened. No stake had voted at that time. The
 
 - [ARC-48: Deployment Freeze by Validator Vote](../arc-0048)
 - [ARC-50: Retire the Prover Puzzle](../arc-0050)
+- [ARC-54: Post-quantum identities](https://github.com/aleo-labs-protocol/ARCs/pull/169), a proposal under review
 - [ARC-52: Transparent Accounts (T-Addresses)](https://github.com/aleo-labs-protocol/ARCs/pull/164), a proposal under review
 - [ARC-7: Stake-Weighted Governance on Aleo](../arc-0007)
