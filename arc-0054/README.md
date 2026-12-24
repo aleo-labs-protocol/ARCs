@@ -4,8 +4,14 @@ title: "Post-quantum identities: a new form of `address`"
 authors: Aleo Labs
 discussion: https://github.com/aleo-labs-protocol/ARCs/discussions/170
 topic: Protocol
-status: Draft
+status: Active
 created: 2026-12-21
+signature_domain: aleo-gov-54-v1
+pass_threshold: 66
+quorum_threshold: 66
+voting_start: 25315000
+voting_end: 25513000
+snapshot: 25315000
 ---
 
 ## Abstract
