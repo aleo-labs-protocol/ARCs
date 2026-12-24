@@ -14,11 +14,11 @@ This ARC defines a second form of the `address` type. The new form is a 65-byte 
 
 - An `address` value is an old address or a new identity. Existing mappings hold both. Program text does not change.
 - A new identity commits to a signing key. It can also commit to an ML-KEM-768 key and a serial-number key, so that it can receive private records when a new proof system ships.
-- A new identity acts through the built-in transaction of [ARC-53](../arc-0053): transfers, staking, fees and validator votes, with a signature and no proof.
+- A new identity acts through the signed transactions of [ARC-53](../arc-0053): a signed execution for transfers and staking, and a built-in transaction for validator votes. Each has a signature and no proof.
 - There is one signature format for every use. Each use has its own context string.
 - A Varuna proof never contains a new identity.
 
-This ARC specifies the format and the rules for the first release. The private pool, a long-form text encoding, program addresses and account migration are later work. [snarkVM#4055](https://github.com/aleo-labs-protocol/snarkVM/issues/4055) has the extended discussion.
+This ARC specifies the format and the rules for the first release. The private pool, program addresses and account migration are later work. [snarkVM#4055](https://github.com/aleo-labs-protocol/snarkVM/issues/4055) has the extended discussion.
 
 ## Motivation
 
@@ -58,7 +58,7 @@ The identity format must be final before validators and custodians create keys. 
 | Short form | 65 bytes |
 | Long form, `kem_scheme` 1 | 1,378 bytes |
 | Text form of a new identity | `aleo1`, 104 data characters and 6 checksum characters: 115 characters |
-| Text form of a long form | `aleo1` and more than 104 data characters. The rest is not defined yet |
+| Text form of a long form, `kem_scheme` 1 | `aleo1`, 2,205 data characters and 6 checksum characters: 2,216 characters |
 | Literal variant index | `18`, for a new identity. `0` stays the old address |
 | Address kind byte | `0` old address, 32 bytes. `1` new identity, 65 bytes |
 | Pricing size of `address` | 65 bytes, from `V25` |
@@ -111,7 +111,7 @@ A node accepts a key only in the one encoding of its scheme:
 - **ML-DSA-65.** Every string of 1,952 bytes is a key. A verifier must make the length checks and the hint check of FIPS 204.
 - **P-521.** The bytes must be the compressed encoding of a point on the curve. The first byte is `0x02` or `0x03`, and the coordinate is less than the field modulus.
 
-Both schemes are the schemes of [ARC-51](../arc-0051), with the same key bytes, signature bytes and checks. As in ARC-51, there is no low-`s` rule for P-521, so `(r, s)` and `(r, n − s)` are both valid. The ID of a built-in transaction covers only its body, so this does not change an ID.
+Both schemes are the schemes of [ARC-51](../arc-0051), with the same key bytes, signature bytes and checks. As in ARC-51, there is no low-`s` rule for P-521, so `(r, s)` and `(r, n − s)` are both valid. The ID of a signed transaction covers only its body, so this does not change an ID.
 
 An identity with a P-521 key is not post-quantum. Its owner must move to a new identity before discrete logarithms are easy.
 
@@ -149,12 +149,13 @@ Each use has a context of 16 ASCII bytes:
 
 | Context | Use | Message | Active from |
 |---|---|---|---|
-| `Aleo_Sig_BuiltIn` | A built-in transaction | The bytes of the body (see "Built-in transactions") | `V25` |
+| `Aleo_Sig_PubCall` | A signed execution | The bytes of the call body (see "Signed transactions") | `V25` |
+| `Aleo_Sig_BuiltIn` | A built-in transaction | The bytes of the action body (see "Signed transactions") | `V25` |
 | `Aleo_Sig_Propose` | A batch that the validator proposes | The batch ID | `V25` |
 | `Aleo_Sig_Endorse` | A batch that another validator proposes | The batch ID | `V25` |
 | `Aleo_Sig_BftPeer` | The handshake between validators | The role of the signer and the hash of the handshake | `V25` |
 | `Aleo_Sig_P2pPeer` | The handshake with clients and provers | The nonces of the two peers | `V25` |
-| `Aleo_Sig_VoteMsg` | A vote in `protocol_vote` | The function tag and the 16 bytes of the vote (see "Built-in transactions") | `V25` |
+| `Aleo_Sig_VoteMsg` | A vote in `protocol_vote` | The function tag and the 16 bytes of the vote (see "Signed transactions") | `V25` |
 | `Aleo_Sig_ProgOwn` | The owner's signature on a deployment | The deployment ID | A later ARC |
 | `Aleo_Sig_Program` | A message that a program checks | The bytes of the message | A later ARC |
 | `Aleo_Sig_Request` | A call in the new pool | Not defined yet | A later ARC |
@@ -163,15 +164,20 @@ The last three rows reserve the strings. A later ARC defines their use.
 
 ### Encodings
 
-**Text.** A new identity is Bech32m text with the prefix `aleo`, as an old address is. The data is the 65 bytes of the short form. A parser uses the length of the data to tell the forms apart:
+**Text.** A new identity and a long form are Bech32m text with the prefix `aleo`, as an old address is. The data is the bytes of the form. The last 6 characters are the Bech32m checksum of the whole text. A parser uses the length to tell the forms apart:
 
 | Data | Text length | Form |
 |---|---|---|
 | 32 bytes | 63 characters | Old address |
 | 65 bytes | 115 characters | New identity |
-| More than 65 bytes | More than 115 characters | Long form |
+| 1,378 bytes | 2,216 characters | Long form, `kem_scheme` 1 |
 
-A long form also has the prefix `aleo`. This ARC does not define the rest of its text, and a later ARC decides it. We lean toward a plain encoding of the long form bytes, without the checksum of the short form. That checksum adds bytes that carry no data, and a person cannot read a long form with an ML-KEM key by eye in any case.
+A text of another length is not valid. An ARC that adds a `kem_scheme` adds the length of its long form.
+
+- **One checksum rule.** Each form uses the constant and the generator of Bech32m (BIP-350). BIP-350 limits a text to 90 characters. Aleo does not apply this limit.
+- **Padding.** The data of a long form is 11,024 bits in 2,205 characters. The one padding bit must be zero.
+- **The long form does not contain the text of the new identity.** The two texts have the same first 109 characters: the prefix and the 104 data characters of the short form. Then the new identity has its checksum, and the long form has the rest of its data. The checksum of a new identity is not part of a long form.
+- **The checksum does not replace the binding check.** It finds a typing or copying error before a wallet computes a hash. A wallet must still make the binding check of "The identity".
 
 **Bytes and bits.** An old address keeps every encoding that it has today.
 
@@ -181,24 +187,25 @@ A long form also has the prefix `aleo`. This ARC does not define the rest of its
 | The bits of a plaintext | The type ID, the size `253`, then 253 bits | The same type ID, the size `520`, then the 65 bytes in order, each with its least significant bit first |
 | Alone in a container | 32 bytes, no tag | Left to the implementation (see "Validators") |
 
-The built-in transaction already writes a kind byte. The batch header, the batch certificate and the committee do not. From `V25` they must hold a new identity and its signature (see "Validators").
+A signed transaction already writes a kind byte for its signer. The batch header, the batch certificate and the committee do not. From `V25` they must hold a new identity and its signature (see "Validators").
 
-### Built-in transactions
+### Signed transactions
 
-A new identity acts through the `Builtin` transaction of ARC-53. This ARC refines ARC-53 in four places. The envelope, the function tags, the fee formula and the staking rule do not change.
+A new identity acts through the two signed transactions of ARC-53. A signed execution (variant `4`) calls one of the six `credits.aleo` functions that ARC-53 allows: the transfer and the staking functions. A built-in transaction (variant `3`) carries `protocol_vote`. This ARC refines ARC-53 in five places. The envelope, the allowed functions, the function tag, the fee formula and the staking rule do not change.
 
-1. **Address kind 1.** Each address in a built-in transaction is a kind byte and a body. Kind `1` is a new identity. The signer, a recipient, a validator, a delegator, a withdrawal address and a voter can each have either kind.
-2. **Authorization.** For a signer of kind 1, the authorization is the signer and then a signature with the context `Aleo_Sig_BuiltIn`. The message is the bytes of the body.
-3. **Votes.** In `protocol_vote`, the entry of a voter of kind 1 is the kind, the identity and a signature with the context `Aleo_Sig_VoteMsg`. The message is the function tag and the 16 bytes of the vote.
-4. **State.** Balances and stake of new identities are entries in the existing `credits.aleo` mappings. The function tags of ARC-53 serve both kinds, and the kind does not select a program.
+1. **Signer kind 1.** The signer of a signed transaction is a kind byte and a body. Kind `1` is a new identity.
+2. **Inputs.** An `address` input of a signed execution is a plaintext literal, and a new identity is the literal variant `18` (see "Encodings"). So a recipient, a validator, a delegator and a withdrawal address can each be an old address or a new identity. The node evaluates the body of the function with the signer as `self.signer` and `self.caller`, as in ARC-53. The body is evaluated and not proved, so consensus rule 1 holds. In the body, a new identity is an ordinary value, as in consensus rule 2.
+3. **Authorization.** For a signer of kind 1, the authorization is the signer and then a signature. The context is `Aleo_Sig_PubCall` for a signed execution and `Aleo_Sig_BuiltIn` for a built-in transaction. The message is the bytes of the body. So a signature for one variant is not valid for the other, as with the two signature domains of ARC-53.
+4. **Votes.** In `protocol_vote`, the entry of a voter of kind 1 is the kind, the identity and a signature with the context `Aleo_Sig_VoteMsg`. The message is the function tag and the 16 bytes of the vote.
+5. **State.** Balances and stake of new identities are entries in the existing `credits.aleo` mappings. The six functions of ARC-53 serve both kinds, and the kind does not select a program.
 
 **Bytes.** Integers are little-endian, as in ARC-53.
 
 ```
-address        = 0 (u8) ‖ account address (32)                  an old address
+signer         = 0 (u8) ‖ account address (32)                  an old address
                | 1 (u8) ‖ short form (65)                       a new identity
 
-body           = the body of ARC-53, with each address written as above
+body           = the call body or the action body of ARC-53, with the signer written as above
 authorization  = signer ‖ signature
 signature      = 128 bytes (Schnorr)                            for a signer of kind 0
                | sig_scheme ‖ signing_public_key ‖ recv_hash ‖ sig    for a signer of kind 1
@@ -207,10 +214,13 @@ signature      = 128 bytes (Schnorr)                            for a signer of 
 For a signer of kind 1, the message is the body, byte for byte as the transaction carries it:
 
 ```
-digest = BLAKE2b-512["Aleo_Sig_BuiltIn"](short form of the signer ‖ body)
+digest = BLAKE2b-512["Aleo_Sig_PubCall"](short form of the signer ‖ call body)      a signed execution
+digest = BLAKE2b-512["Aleo_Sig_BuiltIn"](short form of the signer ‖ action body)    a built-in transaction
 ```
 
 The body ends with the signer, so the digest covers the identity twice. The kind byte is not part of the short form.
+
+An `address` input of a signed execution is 35 bytes for an old address and 68 bytes for a new identity: the plaintext tag in one byte, the literal variant in two bytes, and the value.
 
 The arguments of `protocol_vote` (tag 12) are:
 
@@ -232,9 +242,9 @@ The first byte is the function tag of `protocol_vote`. A later vote of another k
 
 A reader finds the length of a signature of kind 1 from its `sig_scheme` byte. A scheme that is not active has no encoding. The transaction ID is computed as in ARC-53, over the body, and does not cover a signature.
 
-The fee formula of ARC-53 applies. With ML-DSA-65, a transfer between two new identities is about 5.7 KB, and its minimum base fee is about 8,800 microcredits. For two old addresses the figures are 389 bytes and 2,694 microcredits. These figures are computed, not measured.
+The fee formula of ARC-53 applies. With ML-DSA-65, a signed execution of `transfer_public` between two new identities is 5,722 bytes, and its minimum base fee is about 8,850 microcredits. For two old addresses the figures are 425 bytes and 2,730 microcredits, as in ARC-53. The figures for new identities are computed, not measured.
 
-An old address uses the built-in `transfer_public` to pay a new identity, and the built-in `bond_public` to delegate to a validator that is a new identity.
+An old address uses a signed execution of `transfer_public` to pay a new identity, and a signed execution of `bond_public` to delegate to a validator that is a new identity.
 
 ### Consensus rules
 
@@ -245,7 +255,7 @@ An old address uses the built-in `transfer_public` to pay a new identity, and th
 
 ### Validators
 
-From `V25`, a new identity can be a validator. It bonds with a built-in transaction, proposes and endorses batches, and votes.
+From `V25`, a new identity can be a validator. It bonds with a signed execution, proposes and endorses batches, and votes.
 
 - **A mixed committee.** A committee can hold old addresses and new identities at the same time. A certificate can carry signatures of both kinds. A quorum counts stake, and the kind of a validator does not change its weight. A validator that stays an old address keeps its key, its address and its Schnorr signatures, and it does nothing at `V25` except run the new software.
 - **Signatures.** A proposal and an endorsement carry a signature in the format above, over the batch ID.
@@ -257,7 +267,7 @@ From `V25`, a new identity can be a validator. It bonds with a built-in transact
 ### What this ARC does not specify
 
 - The private pool for new identities: the proof system, the record format, the serial-number function and the key table of a proving request.
-- The text form of the long form, beyond its prefix.
+- A text form of a signature.
 - `sign.verify` for a new signature, and deployments by a new identity.
 - A new form of program address ([snarkVM#4061](https://github.com/aleo-labs-protocol/snarkVM/issues/4061)).
 - Conversions and programs that must upgrade ([snarkVM#4069](https://github.com/aleo-labs-protocol/snarkVM/issues/4069)).
@@ -268,14 +278,14 @@ From `V25`, a new identity can be a validator. It bonds with a built-in transact
 
 ### Activation
 
-One consensus version, `V25`, activates everything in this ARC: the new identity and its encodings, address kind 1 in built-in transactions, the consensus rules, the pricing size, and validators that are new identities. This is the version that activates ARC-53, so a new identity can act from the first block in which built-in transactions exist.
+One consensus version, `V25`, activates everything in this ARC: the new identity and its encodings, signer kind 1 and new identities in signed transactions, the consensus rules, the pricing size, and validators that are new identities. This is the version that activates ARC-53, so a new identity can act from the first block in which signed transactions exist.
 
 ### Usage
 
-- **Validators** create a new identity, bond with it through a built-in transaction, and sign batches with the new key.
+- **Validators** create a new identity, bond with it through a signed execution, and sign batches with the new key.
 - **Exchanges and custodians** create new identities for deposits and withdrawals. One signing key in an HSM can serve many identities: each identity has its own `nk`, or with `kem_scheme` 0 its own tag.
-- **Holders** move public credits from an old address to a new identity with a built-in transfer.
-- **Until the new proof system,** a new identity can hold, transfer and stake credits, and a validator can vote. It cannot call a program or deploy one, and a program cannot pay it.
+- **Holders** move public credits from an old address to a new identity with a signed execution of `transfer_public`.
+- **Until the new proof system,** a new identity can hold, transfer and stake credits, and a validator can vote. It can call only the six `credits.aleo` functions that ARC-53 allows in a signed execution. It cannot call another function or deploy a program. A program cannot pay it, with a record or with `transfer_public`: the recipient of a proved call is in the proof (consensus rule 1). An account of either kind pays it with a signed execution of `transfer_public`.
 
 ### Test Cases
 
@@ -289,11 +299,12 @@ Test vectors are to be added. They must cover:
 - the P-521 cases of ARC-51: `r` or `s` equal to zero or at least `n`, an uncompressed key, and a point that is not on the curve;
 - an `ek` that fails the FIPS 203 check;
 - a reserved value above 127 in each version, scheme and kind byte;
-- the literal, bit and text encodings, a text with fewer than 65 bytes of data that is not an old address, and a text with more than 65 bytes of data;
+- the literal, bit and text encodings, a text with fewer than 65 bytes of data that is not an old address, and a text with more than 65 bytes of data that is not a long form;
+- the text of a long form, a long form with a wrong checksum, and a long form with a padding bit that is not zero;
 - a proof transaction that contains a new identity in each position of consensus rule 1;
 - a finalize scope that converts a new identity to `field`;
 - the pricing of a `set` before and after `V25`;
-- each staking built-in with addresses of both kinds, and a vote list with voters of both kinds;
+- a signed execution of each staking function with addresses of both kinds, and a vote list with voters of both kinds;
 - a batch that a new identity proposes, and a certificate with signers of both kinds that reaches a quorum only with both;
 - a delegation in each of the four combinations of delegator kind and validator kind.
 
@@ -303,10 +314,10 @@ None yet. A partial prototype of an earlier design is described in the comments 
 
 ## Dependencies
 
-- **snarkVM:** the `address` type and its encodings, the signature format, address kind 1 in the built-in transaction, the consensus rules, the pricing size, and a batch header, certificate and committee that hold a new identity and its signature.
+- **snarkVM:** the `address` type and its encodings, the signature format, signer kind 1 in the signed transactions, the consensus rules, the pricing size, and a batch header, certificate and committee that hold a new identity and its signature.
 - **snarkOS:** validator keys and signing, the two handshakes, and commands to create an identity and to sign.
-- **SDK and wallets:** create and parse new identities, build built-in transactions with a signer of kind 1, and check a long form.
-- **Explorers and indexers:** the 115-character text form, the literal variant 18, and the address kind byte.
+- **SDK and wallets:** create and parse new identities, build signed transactions with a signer of kind 1, and create and check a long form.
+- **Explorers and indexers:** the 115-character and 2,216-character text forms, the literal variant 18, and the address kind byte.
 - **HSMs and custody systems:** ML-DSA-65 or P-521 signing over a 64-byte digest.
 - **ARC-52 and ARC-53:** see "Relation to ARC-52 and ARC-53".
 
@@ -314,7 +325,7 @@ None yet. A partial prototype of an earlier design is described in the comments 
 
 This is a consensus change at one version, `V25`. Old addresses keep every encoding, and every stored value, transaction and block decodes as today. A node from before `V25` rejects literal variant 18 as an unknown variant.
 
-No account has to move at `V25` or at any later date that this ARC sets. Old addresses keep working: transactions with proofs, built-in transactions, staking and validator signatures. Validators and delegators move to new identities one at a time, and the committee can hold both kinds for as long as needed.
+No account has to move at `V25` or at any later date that this ARC sets. Old addresses keep working: transactions with proofs, signed transactions, staking and validator signatures. Validators and delegators move to new identities one at a time, and the committee can hold both kinds for as long as needed.
 
 Two things change for existing users:
 
@@ -342,6 +353,7 @@ This section is a summary. [snarkVM#4055](https://github.com/aleo-labs-protocol/
 - **No salt.** A different `nk`, or a different tag, already gives one signing key many identities.
 - **`kem_scheme` inside `recv_hash`, and personalization strings.** The input of the identity hash is then exactly 128 bytes, which is one BLAKE2b block.
 - **A 64-byte hash of `ek`.** ML-KEM computes a 32-byte hash of `ek`, but it was not sized for collision resistance against the owner of the key.
+- **A checksum on the long form.** Six more characters in 2,216 cost little, and they find a copying error before a wallet does any other work. The long form does not repeat the checksum of the new identity inside its data: a parser tells the forms apart by length, so the long form does not need to contain the text of the new identity.
 - **A digest with a context.** One rule serves every scheme. ML-DSA has a context field and ECDSA has none. An HSM signs 64 bytes for every message.
 - **The schemes of ARC-51.** A node then has one ML-DSA-65 verifier and one P-521 verifier, with one set of rules.
 - **The signature carries the key.** The identity is a hash, so a verifier needs the key and `recv_hash` to check a signature. This costs about 2 KB for each ML-DSA-65 signature. A shorter form for validators can come in a later ARC ([snarkVM#4072](https://github.com/aleo-labs-protocol/snarkVM/issues/4072)).
@@ -352,7 +364,7 @@ This section is a summary. [snarkVM#4055](https://github.com/aleo-labs-protocol/
 ### Relation to ARC-52 and ARC-53
 
 - This ARC supersedes ARC-52 in these parts: the format of the new address, the meaning of address kind 1, and the second credits program with its alias address and its own function tags.
-- This ARC refines ARC-53 in the four places that "Built-in transactions" lists.
+- This ARC refines ARC-53 in the five places that "Signed transactions" lists.
 
 ## References
 
