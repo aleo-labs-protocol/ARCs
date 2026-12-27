@@ -68,7 +68,10 @@ fn verify_inclusion(addr: address, merkle_proof: MerkleProof) -> field {
     return root;
 }
 
-// Verifies non-inclusion of an address in a Merkle tree sorted in ascending order by address (as field).
+// Verifies non-inclusion of an address in the canonical freeze-list tree.
+// Builders must prepend 0field padding to the next power of two, then append
+// the non-zero address fields in ascending order. ZERO_ADDRESS is reserved
+// for padding and must not appear as a frozen address.
 // Accepts two Merkle proofs representing the neighboring leaves around the missing address.
 // Returns the common Merkle root if the address is proven to be outside the tree.
 // If the tree is not sorted correctly, this function may return incorrect results.
