@@ -173,9 +173,14 @@ As with **`IARC22`**, mappings and storage variables are intentionally **not** p
 
 Private transfers require the sender to prove they are **not** on the freeze list without revealing their identity publicly. This is accomplished through non-inclusion proofs:
 
-1. The freeze list is maintained as a sorted Merkle tree of frozen addresses
-2. To prove non-inclusion, the sender provides Merkle proofs for two adjacent leaves in the tree, showing that their address falls in the **gap** between them (or before the first / after the last frozen address)
-3. The proof verifies against the current (or previous) Merkle root stored on-chain
+1. Convert every frozen address to a field and sort the non-zero values in ascending order
+2. Pad the leaf array to the next power of two, with a minimum of two leaves, by prepending `0field` leaves before the sorted addresses
+3. Treat `ZERO_ADDRESS` as a reserved padding value and exclude it from the freeze list
+4. Build every proof and root from that canonical leaf array
+5. To prove non-inclusion, the sender provides Merkle proofs for two adjacent leaves in the tree, showing that their address falls in the **gap** between them (or before the first / after the last frozen address)
+6. The proof verifies against the current (or previous) Merkle root stored on-chain
+
+The placement of padding leaves is part of the root format. Implementations MUST prepend `0field` padding before the sorted non-zero address fields. Appending zero padding after the addresses does not preserve the ordering assumed by `verify_non_inclusion`.
 
 The `MerkleProof` struct (defined in the `IARC22` library, see below) carries the sibling path and leaf index used for verification.
 
@@ -186,6 +191,8 @@ When the freeze list is updated, the Merkle root changes. A `block_height_window
 - Both the current and previous Merkle roots are stored on-chain
 - Proofs generated against the previous root remain valid for `block_height_window` blocks after a root update
 - This allows in-flight transactions with proofs generated before a freeze list update to still succeed
+
+The window retains only the immediately previous root. A second root update replaces that value, so a proof made against a root older than one update becomes invalid even if its original block-height window has not elapsed. Freeze-list managers SHOULD batch related changes into one root update or wait for in-flight proofs before publishing another root.
 
 #### `IARC22Freezelist` View Functions
 
@@ -231,7 +238,7 @@ The following helper functions are private to the library. They use Poseidon4 ha
 | `verify_inclusion` | `(addr: address, merkle_proof: MerkleProof) -> field` | Assert `addr` matches the leaf and return the reconstructed root for comparison against a known root. |
 | `verify_non_inclusion` | `(addr: address, merkle_proofs: [MerkleProof; 2]) -> field` | Verify `addr` falls in the gap between two adjacent sorted leaves (or before the first / after the last) and return the common root. |
 
-`verify_non_inclusion` assumes the freeze-list tree is sorted in ascending order by address (cast to `field`). It is the function private senders rely on to prove they are not on the freeze list.
+`verify_non_inclusion` assumes the canonical leaf order described above: zero padding first, followed by non-zero addresses sorted in ascending order after conversion to `field`. It is the function private senders rely on to prove they are not on the freeze list.
 
 ### Compliance Records
 
@@ -283,7 +290,7 @@ record Credentials {
 - Public-sender / private-recipient paths (`transfer_public_to_private`, `transfer_from_public_to_private`) check the sender via **`is_frozen_address`**; the recipient is not checked at the freeze-list level because the recipient address may itself be private to the call site.
 - Private-sender paths (`transfer_private`, `transfer_private_to_public`) verify Merkle non-inclusion proofs against the current or previous freeze-list Merkle root, plus a direct **`is_frozen_address`** check on the public recipient in `transfer_private_to_public`.
 
-A windowed root update mechanism allows proofs generated against a previous root to remain valid for `BLOCK_HEIGHT_WINDOW` blocks after a root update, preventing race conditions where a freeze-list update invalidates in-flight transactions.
+A windowed root update mechanism allows proofs generated against the immediately previous root to remain valid for `BLOCK_HEIGHT_WINDOW` blocks after one root update. A later root update replaces that previous root and invalidates proofs made against older roots.
 
 **Compliance records**: Every transition with a private sender or private recipient emits a **`ComplianceRecord`** owned by `INVESTIGATOR_ADDRESS`, allowing authorized parties to audit those movements while preserving privacy from the general public. The investigator address is hardcoded and can only be changed via a multisig-gated program upgrade.
 
