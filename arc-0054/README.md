@@ -14,9 +14,7 @@ voting_end: 25653000
 snapshot: 25315000
 ---
 
-> **Updated on 2026-12-28.** The update gives the bytes that a new identity signs for a deployment freeze vote. The earlier text gave them for a proof switch vote only. See [*Changes on 2026-12-28*](#changes-on-2026-12-28).
-
-> **Updated on 2026-12-28.** The update moves the activation of this ARC from consensus version `V25` to `V26`. See [*Activation change on 2026-12-28*](#activation-change-on-2026-12-28).
+> **Updated on 2026-12-28.** The update gives the bytes that a new identity signs for a deployment freeze vote. The earlier text gave them for a proof switch vote only. The update also moves the activation of this ARC from consensus version `V25` to `V26` or a later version. See [*Changes on 2026-12-28*](#changes-on-2026-12-28).
 
 ## Abstract
 
@@ -55,7 +53,7 @@ The identity format must be final before validators and custodians create keys. 
 
 | Parameter | Value |
 |---|---|
-| Activation | Consensus version `V26`, the version after `V25`, which activates ARC-53 |
+| Activation | Consensus version `V26` or a later version. It is after `V25`, which activates ARC-53 |
 | `id_version` | `1` |
 | `sig_scheme` | `1` ML-DSA-65. `2` ECDSA on P-521. `0` is never valid |
 | `kem_scheme` | `0` no encryption key. `1` ML-KEM-768 |
@@ -297,7 +295,9 @@ From `V26`, a new identity can be a validator. It bonds with a signed execution,
 
 ### Activation
 
-One consensus version, `V26`, activates everything in this ARC: the new identity and its encodings, signer kind 1 and new identities in signed transactions, the consensus rules, the pricing size, and validators that are new identities. ARC-53 activates before it, at `V25`. So signed transactions exist when the first new identity can act, and from `V25` until `V26` only old addresses use them. The activation of `V25` does not activate any part of this ARC.
+This ARC activates at consensus version `V26` or a later consensus version, and always after `V25`. The rest of this document writes `V26` for whichever version that is.
+
+This one version activates everything in this ARC: the new identity and its encodings, signer kind 1 and new identities in signed transactions, the consensus rules, the pricing size, and validators that are new identities. ARC-53 activates before it, at `V25`. So signed transactions exist when the first new identity can act, and from `V25` until `V26` only old addresses use them. The activation of `V25` does not activate any part of this ARC.
 
 ### Usage
 
@@ -388,18 +388,12 @@ This section is a summary. [snarkVM#4055](https://github.com/aleo-labs-protocol/
 
 ### Changes on 2026-12-28
 
-This ARC was updated while its vote was open. The update changes one rule and adds text:
+This ARC was updated while its vote was open. The update changes the activation and one signing rule, and adds text:
 
 1. **A new identity signs a deployment freeze vote.** The earlier text gave the vote of `protocol_vote` as 16 bytes with a `system` byte. That is the proof switch vote only. ARC-53 also carries the deployment freeze of ARC-48 in `protocol_vote`, under control key `0`, and its vote has a `duration`. The text now gives the bytes of both votes.
 2. **One function tag.** The earlier text said that a later vote of another kind uses another tag. Both controls of ARC-53 use tag `12`. The control byte in the signed bytes separates them.
-3. **Nothing else changes.** The bytes that a new identity signs for a proof switch vote, the context, the digest, the entry format and what an old address signs are as before.
-
-### Activation change on 2026-12-28
-
-This ARC was updated while its vote was open:
-
-1. **The activation moves from `V25` to `V26`.** `V25` activates ARC-53, and this ARC follows in the next consensus version. The pricing size of `address` moves with it, so finalize fees do not rise at `V25` because of this ARC.
-2. **Nothing else changes.** The identity, the encodings, the signature format, the contexts, the consensus rules and the pricing size are as before.
+3. **The activation moves from `V25` to `V26` or a later version.** `V25` activates ARC-53, and this ARC follows in a later consensus version. The pricing size of `address` moves with it, so finalize fees do not rise at `V25` because of this ARC.
+4. **Nothing else changes.** The identity, the encodings, the contexts, the digest, the consensus rules, the pricing size, the entry format, the bytes that a new identity signs for a proof switch vote and what an old address signs are as before.
 
 ### Relation to ARC-52 and ARC-53
 
