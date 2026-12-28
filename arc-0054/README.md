@@ -10,7 +10,7 @@ signature_domain: aleo-gov-54-v1
 pass_threshold: 66
 quorum_threshold: 66
 voting_start: 25315000
-voting_end: 25513000
+voting_end: 25653000
 snapshot: 25315000
 ---
 
