@@ -14,7 +14,7 @@ voting_end: 25653000
 snapshot: 25315000
 ---
 
-> **Updated on 2026-12-28.** The update gives the bytes that a new identity signs for a deployment freeze vote. The earlier text gave them for a proof switch vote only. See [*Changes on 2026-12-28*](#changes-on-2026-12-28).
+> **Updated on 2026-12-28.** The update gives the bytes that a new identity signs for a deployment freeze vote. The earlier text gave them for a proof switch vote only. The update also moves the activation of this ARC from consensus version `V25` to `V26` or a later version. See [*Changes on 2026-12-28*](#changes-on-2026-12-28).
 
 ## Abstract
 
@@ -53,7 +53,7 @@ The identity format must be final before validators and custodians create keys. 
 
 | Parameter | Value |
 |---|---|
-| Activation | Consensus version `V25`, the version of ARC-53 |
+| Activation | Consensus version `V26` or a later version. It is after `V25`, which activates ARC-53 |
 | `id_version` | `1` |
 | `sig_scheme` | `1` ML-DSA-65. `2` ECDSA on P-521. `0` is never valid |
 | `kem_scheme` | `0` no encryption key. `1` ML-KEM-768 |
@@ -69,7 +69,7 @@ The identity format must be final before validators and custodians create keys. 
 | Text form of a long form, `kem_scheme` 1 | `aleo1`, 2,205 data characters and 6 checksum characters: 2,216 characters |
 | Literal variant index | `18`, for a new identity. `0` stays the old address |
 | Address kind byte | `0` old address, 32 bytes. `1` new identity, 65 bytes |
-| Pricing size of `address` | 65 bytes, from `V25` |
+| Pricing size of `address` | 65 bytes, from `V26` |
 
 ### The identity
 
@@ -157,13 +157,13 @@ Each use has a context of 16 ASCII bytes:
 
 | Context | Use | Message | Active from |
 |---|---|---|---|
-| `Aleo_Sig_PubCall` | A signed execution | The bytes of the call body (see "Signed transactions") | `V25` |
-| `Aleo_Sig_BuiltIn` | A built-in transaction | The bytes of the action body (see "Signed transactions") | `V25` |
-| `Aleo_Sig_Propose` | A batch that the validator proposes | The batch ID | `V25` |
-| `Aleo_Sig_Endorse` | A batch that another validator proposes | The batch ID | `V25` |
-| `Aleo_Sig_BftPeer` | The handshake between validators | The role of the signer and the hash of the handshake | `V25` |
-| `Aleo_Sig_P2pPeer` | The handshake with clients and provers | The nonces of the two peers | `V25` |
-| `Aleo_Sig_VoteMsg` | A vote in `protocol_vote` | The function tag and the bytes of the vote (see "Signed transactions") | `V25` |
+| `Aleo_Sig_PubCall` | A signed execution | The bytes of the call body (see "Signed transactions") | `V26` |
+| `Aleo_Sig_BuiltIn` | A built-in transaction | The bytes of the action body (see "Signed transactions") | `V26` |
+| `Aleo_Sig_Propose` | A batch that the validator proposes | The batch ID | `V26` |
+| `Aleo_Sig_Endorse` | A batch that another validator proposes | The batch ID | `V26` |
+| `Aleo_Sig_BftPeer` | The handshake between validators | The role of the signer and the hash of the handshake | `V26` |
+| `Aleo_Sig_P2pPeer` | The handshake with clients and provers | The nonces of the two peers | `V26` |
+| `Aleo_Sig_VoteMsg` | A vote in `protocol_vote` | The function tag and the bytes of the vote (see "Signed transactions") | `V26` |
 | `Aleo_Sig_ProgOwn` | The owner's signature on a deployment | The deployment ID | A later ARC |
 | `Aleo_Sig_Program` | A message that a program checks | The bytes of the message | A later ARC |
 | `Aleo_Sig_Request` | A call in the new pool | Not defined yet | A later ARC |
@@ -195,7 +195,7 @@ A text of another length is not valid. An ARC that adds a `kem_scheme` adds the 
 | The bits of a plaintext | The type ID, the size `253`, then 253 bits | The same type ID, the size `520`, then the 65 bytes in order, each with its least significant bit first |
 | Alone in a container | 32 bytes, no tag | Left to the implementation (see "Validators") |
 
-A signed transaction already writes a kind byte for its signer. The batch header, the batch certificate and the committee do not. From `V25` they must hold a new identity and its signature (see "Validators").
+A signed transaction already writes a kind byte for its signer. The batch header, the batch certificate and the committee do not. From `V26` they must hold a new identity and its signature (see "Validators").
 
 ### Signed transactions
 
@@ -267,14 +267,14 @@ An old address uses a signed execution of `transfer_public` to pay a new identit
 
 1. **A Varuna proof never contains a new identity.** A new identity is not an input, an output, a record owner, a signer, a caller or a constant of a proved function. A node rejects a transaction or a deployment that breaks this rule.
 2. **In a finalize scope, a new identity is an ordinary value.** Mapping operations, comparisons, struct construction and hashes use the encodings above. A conversion that needs a curve point, for example from `address` to `field` or `group`, fails.
-3. **Before `V25`,** a node rejects every transaction, deployment and mapping value that contains a new identity.
-4. **Pricing.** From `V25`, the type size of `address` for finalize pricing is 65 bytes. This also changes the fees of programs that use only old addresses. For example, a `set` on a mapping from `address` to `u64` costs 692 microcredits after the compute discount, not 560.
+3. **Before `V26`,** a node rejects every transaction, deployment and mapping value that contains a new identity.
+4. **Pricing.** From `V26`, the type size of `address` for finalize pricing is 65 bytes. This also changes the fees of programs that use only old addresses. For example, a `set` on a mapping from `address` to `u64` costs 692 microcredits after the compute discount, not 560.
 
 ### Validators
 
-From `V25`, a new identity can be a validator. It bonds with a signed execution, proposes and endorses batches, and votes.
+From `V26`, a new identity can be a validator. It bonds with a signed execution, proposes and endorses batches, and votes.
 
-- **A mixed committee.** A committee can hold old addresses and new identities at the same time. A certificate can carry signatures of both kinds. A quorum counts stake, and the kind of a validator does not change its weight. A validator that stays an old address keeps its key, its address and its Schnorr signatures, and it does nothing at `V25` except run the new software.
+- **A mixed committee.** A committee can hold old addresses and new identities at the same time. A certificate can carry signatures of both kinds. A quorum counts stake, and the kind of a validator does not change its weight. A validator that stays an old address keeps its key, its address and its Schnorr signatures, and it does nothing at `V26` except run the new software.
 - **Signatures.** A proposal and an endorsement carry a signature in the format above, over the batch ID.
 - **Containers.** The batch header, the batch certificate and the committee must hold a new identity where they hold an address, and a new signature where they hold a signature. This ARC does not define their byte layouts. They are left to the implementation.
 - **IDs.** The batch ID, the certificate ID and the committee ID are computed as today, with BHP, over the new bytes. Their move away from BHP is a later stage, and a future ARC specifies it ([snarkOS#4917](https://github.com/aleo-labs-protocol/snarkOS/issues/4917)).
@@ -295,7 +295,9 @@ From `V25`, a new identity can be a validator. It bonds with a signed execution,
 
 ### Activation
 
-One consensus version, `V25`, activates everything in this ARC: the new identity and its encodings, signer kind 1 and new identities in signed transactions, the consensus rules, the pricing size, and validators that are new identities. This is the version that activates ARC-53, so a new identity can act from the first block in which signed transactions exist.
+This ARC activates at consensus version `V26` or a later consensus version, and always after `V25`. The rest of this document writes `V26` for whichever version that is.
+
+This one version activates everything in this ARC: the new identity and its encodings, signer kind 1 and new identities in signed transactions, the consensus rules, the pricing size, and validators that are new identities. ARC-53 activates before it, at `V25`. So signed transactions exist when the first new identity can act, and from `V25` until `V26` only old addresses use them. The activation of `V25` does not activate any part of this ARC.
 
 ### Usage
 
@@ -321,7 +323,7 @@ Test vectors are to be added. They must cover:
 - the text of a long form, a long form with a wrong checksum, and a long form with a padding bit that is not zero;
 - a proof transaction that contains a new identity in each position of consensus rule 1;
 - a finalize scope that converts a new identity to `field`;
-- the pricing of a `set` before and after `V25`;
+- the pricing of a `set` before and after `V26`;
 - a signed execution of each staking function with addresses of both kinds, and a vote list with voters of both kinds, for the deployment freeze and for the proof switch;
 - a vote signature of kind 1 for one control, action, duration, nonce, expiry or network, which no other vote accepts, and which no other context accepts;
 - the signed bytes of three votes on network `1`, in hex:
@@ -346,9 +348,9 @@ None yet. A partial prototype of an earlier design is described in the comments 
 
 ### Backwards Compatibility
 
-This is a consensus change at one version, `V25`. Old addresses keep every encoding, and every stored value, transaction and block decodes as today. A node from before `V25` rejects literal variant 18 as an unknown variant.
+This is a consensus change at one version, `V26`. Old addresses keep every encoding, and every stored value, transaction and block decodes as today. A node from before `V26` rejects literal variant 18 as an unknown variant.
 
-No account has to move at `V25` or at any later date that this ARC sets. Old addresses keep working: transactions with proofs, signed transactions, staking and validator signatures. Validators and delegators move to new identities one at a time, and the committee can hold both kinds for as long as needed.
+No account has to move at `V26` or at any later date that this ARC sets. Old addresses keep working: transactions with proofs, signed transactions, staking and validator signatures. Validators and delegators move to new identities one at a time, and the committee can hold both kinds for as long as needed.
 
 Two things change for existing users:
 
@@ -363,7 +365,7 @@ Two things change for existing users:
 - **No key rotation.** A stolen signing key cannot be replaced. The owner moves to a new identity.
 - **Linkability.** A signature shows the signing public key and `recv_hash`. Identities that share a signing key are linked at their first signature.
 - **Key reuse across networks.** The digest does not cover the network. See "Signatures".
-- **Deployment freeze vote.** The deployment freeze vote of ARC-48 runs in a program, `submit_votes`, with its signature checks inside a proof. The call takes the whole committee as a public input, not only the voters, and it converts each member to a `field`. A new identity cannot be an input of a proof and cannot be converted to a `field`. So a validator that is a new identity cannot sign this vote, and while the committee holds one new identity, no validator can cast it. So this vote moves to the built-in `protocol_vote` at `V25`, the version that lets a new identity join the committee. There the node tallies it, and a validator of either kind can sign it. ARC-53 specifies the built-in.
+- **Deployment freeze vote.** The deployment freeze vote of ARC-48 runs in a program, `submit_votes`, with its signature checks inside a proof. The call takes the whole committee as a public input, not only the voters, and it converts each member to a `field`. A new identity cannot be an input of a proof and cannot be converted to a `field`. So a validator that is a new identity cannot sign this vote, and while the committee holds one new identity, no validator can cast it. This vote moves to the built-in `protocol_vote` at `V25`, before `V26` lets a new identity join the committee. There the node tallies it, and a validator of either kind can sign it. ARC-53 specifies the built-in.
 - **The first release fixes the format.** If the design of the private pool needs a key that the identity does not commit to, identities with `kem_scheme` 1 from the first release cannot receive private records, and their owners create new identities.
 
 ## Rationale
@@ -386,11 +388,12 @@ This section is a summary. [snarkVM#4055](https://github.com/aleo-labs-protocol/
 
 ### Changes on 2026-12-28
 
-This ARC was updated while its vote was open. The update changes one rule and adds text:
+This ARC was updated while its vote was open. The update changes the activation and one signing rule, and adds text:
 
 1. **A new identity signs a deployment freeze vote.** The earlier text gave the vote of `protocol_vote` as 16 bytes with a `system` byte. That is the proof switch vote only. ARC-53 also carries the deployment freeze of ARC-48 in `protocol_vote`, under control key `0`, and its vote has a `duration`. The text now gives the bytes of both votes.
 2. **One function tag.** The earlier text said that a later vote of another kind uses another tag. Both controls of ARC-53 use tag `12`. The control byte in the signed bytes separates them.
-3. **Nothing else changes.** The bytes that a new identity signs for a proof switch vote, the context, the digest, the entry format and what an old address signs are as before.
+3. **The activation moves from `V25` to `V26` or a later version.** `V25` activates ARC-53, and this ARC follows in a later consensus version. The pricing size of `address` moves with it, so finalize fees do not rise at `V25` because of this ARC.
+4. **Nothing else changes.** The identity, the encodings, the contexts, the digest, the consensus rules, the pricing size, the entry format, the bytes that a new identity signs for a proof switch vote and what an old address signs are as before.
 
 ### Relation to ARC-52 and ARC-53
 
