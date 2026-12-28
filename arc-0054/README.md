@@ -14,6 +14,8 @@ voting_end: 25653000
 snapshot: 25315000
 ---
 
+> **Updated on 2026-12-28.** The update gives the bytes that a new identity signs for a deployment freeze vote. The earlier text gave them for a proof switch vote only. See [*Changes on 2026-12-28*](#changes-on-2026-12-28).
+
 ## Abstract
 
 This ARC defines a second form of the `address` type. The new form is a 65-byte **identity**: a version byte and a 64-byte hash of the account's public keys. It lets validators, exchanges and holders of credits move to post-quantum signatures before a post-quantum proof system exists.
@@ -161,7 +163,7 @@ Each use has a context of 16 ASCII bytes:
 | `Aleo_Sig_Endorse` | A batch that another validator proposes | The batch ID | `V25` |
 | `Aleo_Sig_BftPeer` | The handshake between validators | The role of the signer and the hash of the handshake | `V25` |
 | `Aleo_Sig_P2pPeer` | The handshake with clients and provers | The nonces of the two peers | `V25` |
-| `Aleo_Sig_VoteMsg` | A vote in `protocol_vote` | The function tag and the 16 bytes of the vote (see "Signed transactions") | `V25` |
+| `Aleo_Sig_VoteMsg` | A vote in `protocol_vote` | The function tag and the bytes of the vote (see "Signed transactions") | `V25` |
 | `Aleo_Sig_ProgOwn` | The owner's signature on a deployment | The deployment ID | A later ARC |
 | `Aleo_Sig_Program` | A message that a program checks | The bytes of the message | A later ARC |
 | `Aleo_Sig_Request` | A call in the new pool | Not defined yet | A later ARC |
@@ -202,7 +204,7 @@ A new identity acts through the two signed transactions of ARC-53. A signed exec
 1. **Signer kind 1.** The signer of a signed transaction is a kind byte and a body. Kind `1` is a new identity.
 2. **Inputs.** An `address` input of a signed execution is a plaintext literal, and a new identity is the literal variant `18` (see "Encodings"). So a recipient, a validator, a delegator and a withdrawal address can each be an old address or a new identity. The node evaluates the body of the function with the signer as `self.signer` and `self.caller`, as in ARC-53. The body is evaluated and not proved, so consensus rule 1 holds. In the body, a new identity is an ordinary value, as in consensus rule 2.
 3. **Authorization.** For a signer of kind 1, the authorization is the signer and then a signature. The context is `Aleo_Sig_PubCall` for a signed execution and `Aleo_Sig_BuiltIn` for a built-in transaction. The message is the bytes of the body. So a signature for one variant is not valid for the other, as with the two signature domains of ARC-53.
-4. **Votes.** In `protocol_vote`, the entry of a voter of kind 1 is the kind, the identity and a signature with the context `Aleo_Sig_VoteMsg`. The message is the function tag and the 16 bytes of the vote.
+4. **Votes.** In `protocol_vote`, the entry of a voter of kind 1 is the kind, the identity and a signature with the context `Aleo_Sig_VoteMsg`. The message is the function tag and the bytes of the vote, for the deployment freeze and for each proof switch.
 5. **State.** Balances and stake of new identities are entries in the existing `credits.aleo` mappings. The six functions of ARC-53 serve both kinds, and the kind does not select a program.
 
 **Bytes.** Integers are little-endian, as in ARC-53.
@@ -232,19 +234,28 @@ The arguments of `protocol_vote` (tag 12) are:
 
 ```
 arguments      = vote ‖ count (u8) ‖ entry, count times
-vote           = network_id (u16) ‖ system (u8) ‖ action (u8) ‖ nonce (u64) ‖ expires (u32)
+vote           = network_id (u16) ‖ control (u8) ‖ parameters
+parameters     = action (u8) ‖ duration (u32) ‖ nonce (u64) ‖ expires (u32)     control 0, the deployment freeze
+               | action (u8) ‖ nonce (u64) ‖ expires (u32)                      the control key of a proof system
 entry          = 0 (u8) ‖ account address (32) ‖ signature (128)     a voter of kind 0
                | 1 (u8) ‖ short form (65) ‖ signature                a voter of kind 1
 ```
 
-`system` is the control key of the proof system. The vote is 16 bytes. A voter of kind 0 signs the fields of the vote message, as in ARC-53. A voter of kind 1 signs these bytes:
+`control` is the control key of ARC-53: `0` for the deployment freeze of ARC-48, and the key of a proof system for its proof switch (`1` for `varuna`). The control selects the parameters. A deployment freeze vote is 20 bytes, and a proof switch vote is 16 bytes. The integers are little-endian. The values are the members of the vote message of ARC-48 or of ARC-53, in the order above.
+
+One rule covers both controls. A voter of kind 0 signs the fields of the vote message of the control, as in ARC-48 and ARC-53. A voter of kind 1 signs these bytes:
 
 ```
-message = 12 (u8) ‖ vote                                        17 bytes
+message = 12 (u8) ‖ vote                                        21 bytes for the deployment freeze, 17 for a proof switch
 digest  = BLAKE2b-512["Aleo_Sig_VoteMsg"](short form of the voter ‖ message)
 ```
 
-The first byte is the function tag of `protocol_vote`. A later vote of another kind uses another tag, so a signature for one kind of vote is not valid for another.
+The first byte is the function tag of `protocol_vote`. Both controls use this tag. The control byte is in the signed bytes, and the two layouts have different lengths, so a signature for one control is not valid for another. The network, the nonce of the control and the expiry are in the signed bytes, as in the vote message. One list can hold voters of both kinds: each entry is verified by the rule of its kind, and the tally of ARC-53 counts them together.
+
+| Vote | Kind 0 signs | Kind 1 signs |
+|---|---|---|
+| Deployment freeze (control `0`) | The fields of `{ aleo_protocol_controls: true, network_id, action, duration, nonce, expires }` | `12 ‖ network_id ‖ 0 ‖ action ‖ duration ‖ nonce ‖ expires` |
+| Proof switch (control `k`) | The fields of `{ aleo_proof_switch: true, network_id, system, action, nonce, expires }` | `12 ‖ network_id ‖ k ‖ action ‖ nonce ‖ expires` |
 
 A reader finds the length of a signature of kind 1 from its `sig_scheme` byte. A scheme that is not active has no encoding. The transaction ID is computed as in ARC-53, over the body, and does not cover a signature.
 
@@ -289,6 +300,7 @@ One consensus version, `V25`, activates everything in this ARC: the new identity
 ### Usage
 
 - **Validators** create a new identity, bond with it through a signed execution, and sign batches with the new key.
+- **A validator that is a new identity** does not sign a vote with `snarkos account sign`: that command signs the fields of the vote message with an account key. It signs the bytes of "Signed transactions" with the key of its identity. The `deployment-freeze` and `proof-switch` commands of ARC-48 and ARC-53 each get a `sign` step for this. The `payload`, `tally` and `submit` steps serve both kinds.
 - **Exchanges and custodians** create new identities for deposits and withdrawals. One signing key in an HSM can serve many identities: each identity has its own `nk`, or with `kem_scheme` 0 its own tag.
 - **Holders** move public credits from an old address to a new identity with a signed execution of `transfer_public`.
 - **Until the new proof system,** a new identity can hold, transfer and stake credits, and a validator can vote. It can call only the six `credits.aleo` functions that ARC-53 allows in a signed execution. It cannot call another function or deploy a program. A program cannot pay it, with a record or with `transfer_public`: the recipient of a proved call is in the proof (consensus rule 1). An account of either kind pays it with a signed execution of `transfer_public`.
@@ -310,7 +322,12 @@ Test vectors are to be added. They must cover:
 - a proof transaction that contains a new identity in each position of consensus rule 1;
 - a finalize scope that converts a new identity to `field`;
 - the pricing of a `set` before and after `V25`;
-- a signed execution of each staking function with addresses of both kinds, and a vote list with voters of both kinds;
+- a signed execution of each staking function with addresses of both kinds, and a vote list with voters of both kinds, for the deployment freeze and for the proof switch;
+- a vote signature of kind 1 for one control, action, duration, nonce, expiry or network, which no other vote accepts, and which no other context accepts;
+- the signed bytes of three votes on network `1`, in hex:
+  - disable `varuna`, nonce 0, expires 420: `0c010001010000000000000000a4010000`
+  - freeze, duration 61, nonce 7, expires 420: `0c010000013d0000000700000000000000a4010000`
+  - thaw, nonce 7, expires 420: `0c01000002000000000700000000000000a4010000`
 - a batch that a new identity proposes, and a certificate with signers of both kinds that reaches a quorum only with both;
 - a delegation in each of the four combinations of delegator kind and validator kind.
 
@@ -366,6 +383,14 @@ This section is a summary. [snarkVM#4055](https://github.com/aleo-labs-protocol/
 - **State in `credits.aleo`.** A second credits program needs an alias address for each validator and a second copy of the staking logic.
 - **Proofs never contain a new identity.** An ML-DSA-65 check costs about 24 million constraints in Varuna, and a change to the circuit type of `address` changes the verifying key of every deployed program.
 - **No network ID in the digest.** Validators have no good reason to use one key on two networks.
+
+### Changes on 2026-12-28
+
+This ARC was updated while its vote was open. The update changes one rule and adds text:
+
+1. **A new identity signs a deployment freeze vote.** The earlier text gave the vote of `protocol_vote` as 16 bytes with a `system` byte. That is the proof switch vote only. ARC-53 also carries the deployment freeze of ARC-48 in `protocol_vote`, under control key `0`, and its vote has a `duration`. The text now gives the bytes of both votes.
+2. **One function tag.** The earlier text said that a later vote of another kind uses another tag. Both controls of ARC-53 use tag `12`. The control byte in the signed bytes separates them.
+3. **Nothing else changes.** The bytes that a new identity signs for a proof switch vote, the context, the digest, the entry format and what an old address signs are as before.
 
 ### Relation to ARC-52 and ARC-53
 

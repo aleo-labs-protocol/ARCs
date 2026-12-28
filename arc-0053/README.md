@@ -14,6 +14,8 @@ voting_end: 25653000
 snapshot: 25201000
 ---
 
+> **Updated on 2026-12-28.** The update adds text and changes no rule. It gives the bytes of the arguments of `protocol_vote` for both controls, and it states in one place what a validator signs for each control. See [*Changes on 2026-12-28*](#changes-on-2026-12-28).
+>
 > **Updated on 2026-12-23**, before any stake had voted. The update changes names only. The transaction that the text of 2026-12-22 called a *proof-less execution* is a *signed execution*, and the two variants together are *signed transactions*, after a review comment on the reference implementation: the name says what authorizes the transaction, not what it lacks. Three strings that a wallet uses change with the name: the transaction variant `SignedExecution`, the intent `"aleo/signed_execution/intent/v1"` and the signature domain `aleo/signed_execution/v1`. No rule, format, byte tag, fee or activation changes. See [*Changes on 2026-12-23*](#changes-on-2026-12-23).
 >
 > **Updated on 2026-12-22**, after the vote opened and before any stake had voted. The update splits the transaction without a proof into two transaction variants: the *signed execution*, a call of a program function whose finalize the node runs, and the *built-in*, an action in node code. It gives the signed execution a general format (program, edition, function, inputs) and a general mechanism (the node evaluates the body of the function and runs its finalize, and copies no part of `credits.aleo`), moves ARC-48's deployment freeze vote into the `protocol_vote` built-in at `V25`, and no longer treats signed calls of other programs as out of consideration. The signed fee, the vote, the consensus rule while a system is disabled and the activation at `V25` do not change. See [*Changes on 2026-12-22*](#changes-on-2026-12-22).
@@ -288,6 +290,26 @@ From `V25`, the deployment freeze of ARC-48 is the second control of `protocol_v
 
 A signature that is valid for `submit_votes` is valid for the built-in. The control key selects the message that a `protocol_vote` carries: with key `0u8` its arguments are ARC-48's message (`action`, `duration`, `nonce`, `expires`) and the list of signers; with the key of a proof system they are the proof switch message above. The bytes and the ID of a proof switch vote are as before.
 
+**The arguments, in bytes.** One layout serves both controls:
+
+```
+arguments  = network_id (u16) ‖ control (u8) ‖ parameters ‖ count (u8) ‖ entry, count times
+parameters = action (u8) ‖ duration (u32) ‖ nonce (u64) ‖ expires (u32)     control 0, the deployment freeze
+           | action (u8) ‖ nonce (u64) ‖ expires (u32)                      the control key of a proof system
+entry      = 0 (u8) ‖ address (32) ‖ signature (128)                        a voter of kind 0
+```
+
+The integers are little-endian. The arguments do not carry the member name or the name of the system. The node builds the vote message from the control key and the parameters, and verifies each signature over its fields.
+
+**What a validator signs.** This ARC defines voter kind 0, an account address with a Schnorr signature. A voter of kind 0 signs the field encoding of the vote message of the control, with `snarkos account sign`:
+
+| Control | Key | Vote message |
+|---|---|---|
+| Deployment freeze (ARC-48) | `0u8` | `{ aleo_protocol_controls: true, network_id, action, duration, nonce, expires }` |
+| Proof switch of a system | The key of the system, `1u8` for `varuna` | `{ aleo_proof_switch: true, network_id, system, action, nonce, expires }` |
+
+A byte other than `0` in the kind position has no encoding in this ARC. An ARC that adds a kind of identity defines the entry of that kind and what it signs, for both controls. ARC-54 does this for kind 1: a new identity signs the function tag and the bytes `network_id ‖ control ‖ parameters` above, under its own signature context. It does not change the arguments, the entry of kind 0, or what a voter of kind 0 signs. So a vote that only old addresses sign has the same bytes and the same ID before and after ARC-54 activates.
+
 **The rules of the message and of the window are ARC-48's**, as the finalize of `submit_votes` has them: the network, `nonce == nonce[0u8]`, `H < expires`, a valid action and duration, the freeze delay and the maximum length, a renewal that keeps `start`, and a thaw that clears the window. A passing vote writes `freeze[0u8]` and increments `nonce[0u8]`, the keys that `submit_votes` writes. The node holds these rules in its own code; tests run them against the finalize of `submit_votes` on the same state.
 
 **The tally is the one of the proof switch vote** (steps 2 to 4 above), which differs from the tally of `submit_votes`:
@@ -443,6 +465,7 @@ One release, at `V25`, carries the signature fee, signed transfers, signed staki
 - A `submit_votes` execution is accepted from a `V24` tip. From a `V25` tip, admission refuses it and a block aborts it; a deployment that imports the program is still accepted.
 - A deployment freeze vote passes while `varuna` is disabled.
 - A proof switch vote keeps its bytes and its ID.
+- A signature over the vote message of one control fails as a vote on the other control.
 
 **Proof switch.**
 
@@ -535,6 +558,14 @@ This ARC was updated a second time while its vote was open. No stake had voted a
 1. **A signed execution, not a proof-less execution.** The name of the transaction now says what authorizes it. A *signed execution* (variant `4`) is what the text of 2026-12-22 called a proof-less execution. A *signed transaction* is either variant: a signed execution or a built-in. A review of the reference implementation asked for this.
 2. **Three strings follow the name.** The transaction variant is `SignedExecution`, and its confirmed forms are `AcceptedSignedExecution` and `RejectedSignedExecution`. The intent of a signed execution is `"aleo/signed_execution/intent/v1"`. Its signature domain name is `aleo/signed_execution/v1`, so its domain field is `0x100000000000000031762f6e6f697475636578655f64656e6769732f6f656c61`. The strings of a built-in do not change.
 3. **Nothing else changes.** The formats, the variant numbers, the confirmed tags, the transaction ID rule, the fees, the allowed functions, the vote and the activation at `V25` are as before. A signature made with the earlier strings does not authorize a transaction.
+
+### Changes on 2026-12-28
+
+This ARC was updated a third time while its vote was open. The update adds text and changes no rule:
+
+1. **The bytes of the arguments of `protocol_vote`.** *The deployment freeze vote* now gives one layout for both controls. The earlier text gave the arguments in words.
+2. **What a validator signs, in one table.** A voter of kind 0 signs the vote message of ARC-48 for the deployment freeze, and the vote message of this ARC for a proof switch. Both are as before.
+3. **Other kinds of voter.** The text now says that an ARC which adds a kind of identity defines its entry and its signed bytes for both controls, and that ARC-54 does so for kind 1.
 
 ## References
 
