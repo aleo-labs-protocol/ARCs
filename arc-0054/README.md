@@ -241,7 +241,7 @@ entry          = 0 (u8) ‖ account address (32) ‖ signature (128)     a voter
                | 1 (u8) ‖ short form (65) ‖ signature                a voter of kind 1
 ```
 
-`control` is the control key of ARC-53: `0` for the deployment freeze of ARC-48, and the key of a proof system for its proof switch (`1` for `varuna`). The control selects the parameters. A deployment freeze vote is 20 bytes, and a proof switch vote is 16 bytes. The integers are little-endian. The values are the members of the vote message of ARC-48 or of ARC-53, in the order above.
+`control` is the control key of ARC-53: `0` for the deployment freeze of ARC-48, and the key of a proof system for its proof switch (`1` for `varuna`). The control selects the parameters. A deployment freeze vote is 20 bytes, and a proof switch vote is 16 bytes. A thaw carries a `duration` of zero, as in ARC-48, so a deployment freeze vote is 20 bytes for a freeze and for a thaw. The integers are little-endian. The values are the members of the vote message of ARC-48 or of ARC-53, in the order above.
 
 One rule covers both controls. A voter of kind 0 signs the fields of the vote message of the control, as in ARC-48 and ARC-53. A voter of kind 1 signs these bytes:
 
@@ -390,7 +390,7 @@ This section is a summary. [snarkVM#4055](https://github.com/aleo-labs-protocol/
 
 This ARC was updated while its vote was open. The update changes the activation and one signing rule, and adds text:
 
-1. **A new identity signs a deployment freeze vote.** The earlier text gave the vote of `protocol_vote` as 16 bytes with a `system` byte. That is the proof switch vote only. ARC-53 also carries the deployment freeze of ARC-48 in `protocol_vote`, under control key `0`, and its vote has a `duration`. The text now gives the bytes of both votes.
+1. **A new identity signs a deployment freeze vote.** The earlier text gave the vote of `protocol_vote` as 16 bytes with a `system` byte. That is the proof switch vote only. ARC-53 also carries the deployment freeze of ARC-48 in `protocol_vote`, under control key `0`, and its vote has a `duration`. The text now gives the bytes of both votes. This resolves a [review comment](https://github.com/aleo-labs-protocol/ARCs/pull/169#discussion_r5043493856) on the proposal.
 2. **One function tag.** The earlier text said that a later vote of another kind uses another tag. Both controls of ARC-53 use tag `12`. The control byte in the signed bytes separates them.
 3. **The activation moves from `V25` to `V26` or a later version.** `V25` activates ARC-53, and this ARC follows in a later consensus version. The pricing size of `address` moves with it, so finalize fees do not rise at `V25` because of this ARC.
 4. **Nothing else changes.** The identity, the encodings, the contexts, the digest, the consensus rules, the pricing size, the entry format, the bytes that a new identity signs for a proof switch vote and what an old address signs are as before.

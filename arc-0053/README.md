@@ -299,7 +299,7 @@ parameters = action (u8) ‖ duration (u32) ‖ nonce (u64) ‖ expires (u32)   
 entry      = 0 (u8) ‖ address (32) ‖ signature (128)                        a voter of kind 0
 ```
 
-The integers are little-endian. The arguments do not carry the member name or the name of the system. The node builds the vote message from the control key and the parameters, and verifies each signature over its fields.
+The integers are little-endian. A thaw carries a `duration` of zero, as in ARC-48. The arguments do not carry the member name or the name of the system. The node builds the vote message from the control key and the parameters, and verifies each signature over its fields.
 
 **What a validator signs.** This ARC defines voter kind 0, an account address with a Schnorr signature. A voter of kind 0 signs the field encoding of the vote message of the control, with `snarkos account sign`:
 
